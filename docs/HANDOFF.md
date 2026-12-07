@@ -13,7 +13,7 @@
 | Почта | hello@byp.me пересылается в личный Gmail (Cloudflare Email Routing). Отправка с сайта — через Resend |
 | Партнёрка | Admitad, площадка 3031439 «Консультація в прямому ефірі» |
 | TikTok | @yourhitlive (Victor Hit). На 07.12 было 148 подписчиков; эфир в TikTok обычно доступен от 1000 |
-| YouTube | канал UClCyRl4zfvN9gLc5rVba-aA, хэндл @vectorhh, бывший «Cryptofun». Канал переименовывается под BYP |
+| YouTube | «Що купити? \| BYP Live», хэндл @byp_me (переименован 07.12.2026 из Cryptofun / @vectorhh), id канала UClCyRl4zfvN9gLc5rVba-aA. Аватар и баннер пока старые, крипто-тематики |
 
 ## Как продолжить на новом ПК
 
