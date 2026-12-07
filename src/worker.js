@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { matchCommand } from './matcher.js';
 import { importFromUrl, slugify } from './importer.js';
+import { prompterHint } from './prompter.js';
 import { layout, esc, productCard, productPage, storefrontPage, landingPage, adminPage, loginPage, analyticsPage, aboutPage, termsPage, privacyPage } from './views.js';
 
 const RESERVED = new Set(['api', 'go', 'live', 'static', 'catalog', 'control', 'analytics', 'login', 'logout', 'favicon.ico', 'robots.txt', 'sitemap.xml', 'pro-nas', 'umovy', 'konfidentsiinist']);
@@ -235,6 +236,24 @@ async function api(req, env, ctx, path) {
     }
     await env.DB.prepare('UPDATE hosts SET pending_product_id = NULL, pending_at = NULL WHERE slug = ?').bind(host).run();
     return json({ ok: true, product: null });
+  }
+  // AI prompter: viewer question / host speech -> short hint; the suggested product waits for "так, бустим"
+  if (path === '/api/prompter' && req.method === 'POST') {
+    if (!env.ANTHROPIC_API_KEY) return json({ ok: false, error: 'not_configured' }, 503);
+    const b = await req.json().catch(() => ({}));
+    const question = String(b.question || '').trim().slice(0, 1000);
+    const transcript = String(b.transcript || '').trim().slice(-2000);
+    if (!question && !transcript) return json({ ok: false, error: 'empty' }, 400);
+    const items = await showItems(env, host);
+    let r;
+    try { r = await prompterHint(env, { items, question, transcript }); } catch (e) { return json({ ok: false, error: String(e.status || e.message || e).slice(0, 200) }, 502); }
+    let suggested = null;
+    if (r.product_id && b.suggest !== false) {
+      await env.DB.prepare('UPDATE hosts SET pending_product_id = ?, pending_at = ? WHERE slug = ?').bind(r.product_id, new Date().toISOString(), host).run();
+      suggested = items.find((i) => i.id === r.product_id)?.name || null;
+    }
+    logEvent(env, ctx, { host, type: 'prompt', product: r.product_id || null, detail: JSON.stringify({ q: question.slice(0, 200), hint: r.hint, usage: r.usage }) });
+    return json({ ok: true, ...r, suggested });
   }
   if (path === '/api/unboost' && req.method === 'POST') {
     await env.DB.prepare('UPDATE hosts SET boosted_product_id = NULL, boosted_at = NULL WHERE slug = ?').bind(host).run();
