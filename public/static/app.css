@@ -123,3 +123,11 @@ textarea{min-height:90px}
 .off{display:inline-block;background:#dc2626;color:#fff;font-size:13px;font-weight:800;border-radius:6px;padding:1px 6px;vertical-align:middle}
 .promo{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between;background:#fef9c3;border:1px dashed #ca8a04;border-radius:8px;padding:6px 10px;margin:0 0 8px;font-size:14px}
 .promo b{letter-spacing:.5px}
+/* chat questions from the Listener */
+.panel.chat{border:2px solid #0ea5e9}
+.chat-q{display:flex;align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid var(--line)}
+.chat-q .nm{flex:1;font-size:16px}
+.chat-q.read .nm{color:var(--muted)}
+.plat{font-size:11px;font-weight:800;border-radius:4px;padding:2px 5px;color:#fff;background:#64748b}
+.plat.tiktok{background:#111}
+.plat.youtube{background:#dc2626}

@@ -188,6 +188,25 @@ async function api(req, env, ctx, path) {
     return json({ ok: true });
   }
 
+  // Listener (Chromebook) posts filtered chat; its own token can do nothing else
+  if (path === '/api/chat' && req.method === 'POST') {
+    const bearer = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
+    const okListener = env.LISTENER_TOKEN && bearer && timingSafeEqual(bearer, env.LISTENER_TOKEN);
+    if (!okListener && !isAdmin(req, env)) return json({ error: 'unauthorized' }, 401);
+    const host = url.searchParams.get('host') || 'vic';
+    const { items = [] } = await req.json().catch(() => ({}));
+    const clean = items.slice(0, 200).map((m) => ({
+      platform: String(m.platform || 'other').slice(0, 20), author: String(m.author || '').slice(0, 60),
+      text: String(m.text || '').trim().slice(0, 300), q: m.q ? 1 : 0, score: Math.max(0, Math.min(20, Number(m.score) || 0)),
+    })).filter((m) => m.text);
+    if (!clean.length) return json({ ok: true, saved: 0 });
+    const res = await env.DB.batch(clean.map((m) => env.DB.prepare('INSERT INTO chat (host_slug, platform, author, text, is_q, score) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, ts')
+      .bind(host, m.platform, m.author, m.text, m.q, m.score)));
+    const saved = clean.map((m, i) => ({ id: res[i].results[0].id, ts: res[i].results[0].ts, ...m, status: 'new' }));
+    ctx.waitUntil(room(env, `${host}:ctl`).fetch('https://room/broadcast', { method: 'POST', body: JSON.stringify({ type: 'chat', items: saved }) }).catch(() => {}));
+    return json({ ok: true, saved: saved.length });
+  }
+
   if (!isAdmin(req, env)) return json({ error: 'unauthorized' }, 401);
   const host = url.searchParams.get('host') || 'vic';
 
@@ -254,6 +273,17 @@ async function api(req, env, ctx, path) {
     }
     logEvent(env, ctx, { host, type: 'prompt', product: r.product_id || null, detail: JSON.stringify({ q: question.slice(0, 200), hint: r.hint, usage: r.usage }) });
     return json({ ok: true, ...r, suggested });
+  }
+  if (path === '/api/chat' && req.method === 'GET') {
+    const { results } = await env.DB.prepare(`SELECT id, platform, author, text, is_q q, score, status, ts FROM chat WHERE host_slug = ? AND ts >= datetime('now', '-3 hours') ORDER BY id DESC LIMIT 100`).bind(host).all();
+    return json({ items: results.reverse() });
+  }
+  const chatSet = path.match(/^\/api\/chat\/(\d+)$/);
+  if (chatSet && req.method === 'POST') {
+    const { status } = await req.json().catch(() => ({}));
+    if (!['new', 'done', 'skip'].includes(status)) return json({ error: 'status' }, 400);
+    await env.DB.prepare('UPDATE chat SET status = ? WHERE id = ? AND host_slug = ?').bind(status, Number(chatSet[1]), host).run();
+    return json({ ok: true });
   }
   if (path === '/api/unboost' && req.method === 'POST') {
     await env.DB.prepare('UPDATE hosts SET boosted_product_id = NULL, boosted_at = NULL WHERE slug = ?').bind(host).run();
@@ -324,6 +354,11 @@ export default {
     }
 
     // live websocket: /live/vic
+    // control room (chat questions for the host), admin only: /live/vic/ctl
+    if (seg[0] === 'live' && seg[1] && seg[2] === 'ctl') {
+      if (!isAdmin(req, env)) return new Response('unauthorized', { status: 401 });
+      return room(env, `${seg[1]}:ctl`).fetch(req);
+    }
     if (seg[0] === 'live' && seg[1]) return room(env, seg[1]).fetch(req);
 
     // affiliate redirect: /go/123?h=vic
