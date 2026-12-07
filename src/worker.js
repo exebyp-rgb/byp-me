@@ -1,9 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import { matchCommand } from './matcher.js';
 import { importFromUrl, slugify } from './importer.js';
-import { layout, esc, productCard, productPage, storefrontPage, landingPage, adminPage, loginPage, analyticsPage } from './views.js';
+import { layout, esc, productCard, productPage, storefrontPage, landingPage, adminPage, loginPage, analyticsPage, aboutPage, termsPage, privacyPage } from './views.js';
 
-const RESERVED = new Set(['api', 'go', 'live', 'static', 'catalog', 'control', 'analytics', 'login', 'logout', 'favicon.ico', 'robots.txt', 'sitemap.xml']);
+const RESERVED = new Set(['api', 'go', 'live', 'static', 'catalog', 'control', 'analytics', 'login', 'logout', 'favicon.ico', 'robots.txt', 'sitemap.xml', 'pro-nas', 'umovy', 'konfidentsiinist']);
 const BOT_UA = /bot|crawl|spider|slurp|facebookexternalhit|preview|headless|lighthouse|curl|wget|python|monitor/i;
 
 // ---------- live room: one Durable Object per host, pushes BOOST to every open storefront ----------
@@ -230,7 +230,7 @@ export default {
     if (path === '/sitemap.xml') {
       const { results } = await env.DB.prepare('SELECT s.host_slug, p.id, p.updated_at FROM show_items s JOIN products p ON p.id = s.product_id').all();
       const hosts = [...new Set(results.map((r) => r.host_slug))];
-      const urls = [`${url.origin}/`, ...hosts.map((h) => `${url.origin}/${h}`), ...results.map((r) => `${url.origin}/${r.host_slug}/${r.id}`)];
+      const urls = [`${url.origin}/`, `${url.origin}/pro-nas`, `${url.origin}/umovy`, `${url.origin}/konfidentsiinist`, ...hosts.map((h) => `${url.origin}/${h}`), ...results.map((r) => `${url.origin}/${r.host_slug}/${r.id}`)];
       return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${esc(u)}</loc></url>`).join('')}</urlset>`, { headers: { 'content-type': 'application/xml' } });
     }
 
@@ -247,7 +247,10 @@ export default {
       return Response.redirect(offer.affiliate_url || offer.url, 302);
     }
 
-    if (path === '/') return html(landingPage());
+    if (path === '/') return html(landingPage(await showItems(env, 'vic').catch(() => [])));
+    if (path === '/pro-nas') return html(aboutPage());
+    if (path === '/umovy') return html(termsPage());
+    if (path === '/konfidentsiinist') return html(privacyPage());
     if (path === '/login') return html(loginPage(url.searchParams.get('next') || '/control'));
     if (path === '/logout') return new Response(null, { status: 302, headers: { location: '/', 'set-cookie': 'byp_admin=; Path=/; Max-Age=0' } });
 

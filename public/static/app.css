@@ -99,3 +99,12 @@ textarea{min-height:90px}
 .list .card{opacity:.92}
 @keyframes leader-in{from{transform:scale(.97);opacity:.4}to{transform:none;opacity:1}}
 @media(min-width:640px){.card.leader .card-img img{max-height:340px}}
+.foot{border-top:1px solid var(--line);background:#fff;color:var(--muted);font-size:13px}
+.foot .wrap{padding:18px 14px 28px}
+.foot p{margin:6px 0}
+.foot a{color:var(--muted)}
+.foot-nav{display:flex;flex-wrap:wrap;gap:6px 16px;margin-bottom:10px}
+.foot-nav a{color:var(--ink);text-decoration:none}
+.foot-nav a:hover{text-decoration:underline}
+.legal h2{font-size:18px;margin-top:24px}
+.cats{padding-left:18px}.cats li{margin:6px 0}

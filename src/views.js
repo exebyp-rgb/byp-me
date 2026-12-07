@@ -1,17 +1,99 @@
 // Server-rendered HTML. Mobile first, no frameworks, no decoration.
+import { SITE } from './site.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const uah = (n) => (n ? `${Number(n).toLocaleString('uk-UA').replace(/\u00a0|,/g, ' ')} ₴` : null);
 
 const DISCLOSURE = 'BYP не продає товари. Ви купуєте в офіційному магазині за його ціною, з його доставкою та гарантією. Частина посилань партнерські: магазин платить нам комісію, для вас ціна не змінюється.';
 
-export function layout(title, body, { desc = '', head = '', scripts = '', bodyClass = '', canonical = '' } = {}) {
+export function footer() {
+  const contacts = [
+    SITE.email && `<a href="mailto:${esc(SITE.email)}">${esc(SITE.email)}</a>`,
+    SITE.phone && `<a href="tel:${esc(SITE.phone.replace(/[^\d+]/g, ''))}">${esc(SITE.phone)}</a>`,
+  ].filter(Boolean).join(' · ');
+  return `<footer class="foot"><div class="wrap">
+  <nav class="foot-nav"><a href="/pro-nas">Про нас і контакти</a><a href="/umovy">Умови використання</a><a href="/konfidentsiinist">Політика конфіденційності</a></nav>
+  <p>${esc(SITE.owner)}, РНОКПП ${esc(SITE.rnokpp)}${SITE.address ? `, ${esc(SITE.address)}` : ''}${contacts ? `<br>${contacts}` : ''}</p>
+  <p>BYP — інформаційний сервіс підбору товарів. Не є продавцем: оплату, доставку й гарантію забезпечує магазин. Частина посилань партнерські.</p>
+  <p>© ${new Date().getUTCFullYear()} ${esc(SITE.brand)}</p>
+</div></footer>`;
+}
+
+export function layout(title, body, { desc = '', head = '', scripts = '', bodyClass = '', canonical = '', foot = true } = {}) {
   return `<!doctype html><html lang="uk"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title>${desc ? `<meta name="description" content="${esc(desc)}">` : ''}
-${canonical ? `<link rel="canonical" href="${esc(canonical)}">` : ''}
+${canonical ? `<link rel="canonical" href="${esc(canonical)}">` : ''}${SITE.verifyMeta}
 <meta name="theme-color" content="#0f172a"><link rel="stylesheet" href="/static/app.css">${head}</head>
-<body class="${bodyClass}">${body}${scripts}</body></html>`;
+<body class="${bodyClass}">${body}${foot ? footer() : ''}${scripts}</body></html>`;
+}
+
+const pageHeader = '<header class="top"><a href="/" class="logo">BYP</a><span class="host">Boost Your Product</span></header>';
+
+export function aboutPage() {
+  const rows = [
+    ['Суб’єкт господарювання', SITE.owner],
+    ['РНОКПП', SITE.rnokpp],
+    ['Адреса', SITE.address],
+    ['Email', SITE.email && `<a href="mailto:${esc(SITE.email)}">${esc(SITE.email)}</a>`],
+    ['Телефон', SITE.phone && `<a href="tel:${esc(SITE.phone.replace(/[^\d+]/g, ''))}">${esc(SITE.phone)}</a>`],
+  ].filter(([, v]) => v);
+  const body = `${pageHeader}<main class="wrap legal">
+  <h1>Про BYP</h1>
+  <p>BYP (Boost Your Product) — сервіс консультацій у прямих ефірах TikTok і YouTube. Ведучий допомагає обрати зарядну станцію, інвертор, акумулятор чи генератор для енергонезалежності: порівнює моделі, рахує автономність, відповідає на питання глядачів.</p>
+  <p>Модель, про яку йдеться в ефірі, з’являється першою на вітрині <a href="/vic">byp.me/vic</a>. Звідти глядач переходить до офіційного інтернет-магазину й купує товар там за звичайною ціною магазину.</p>
+  <h2>Як ми заробляємо</h2>
+  <p>BYP не продає товари, не приймає оплату й не доставляє замовлення. Частина посилань на вітрині партнерські: якщо ви купите товар після переходу, магазин сплатить нам комісію. Для вас ціна не змінюється.</p>
+  <h2>Реквізити й контакти</h2>
+  <table class="spec-table">${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${k === 'Email' || k === 'Телефон' ? v : esc(v)}</td></tr>`).join('')}</table>
+  <p>Питання щодо товару, оплати, доставки чи гарантії вирішує магазин, у якому ви зробили покупку.</p>
+</main>`;
+  return layout('Про нас і контакти | BYP', body, { desc: 'Про сервіс BYP, реквізити та контакти.' });
+}
+
+export function termsPage() {
+  const body = `${pageHeader}<main class="wrap legal">
+  <h1>Умови використання</h1>
+  <p class="muted">Редакція від ${esc(SITE.updated)}</p>
+  <p>Сайт byp.me (далі — Сайт) належить ${esc(SITE.owner)} (РНОКПП ${esc(SITE.rnokpp)}). Користуючись Сайтом, ви погоджуєтеся з цими умовами.</p>
+  <h2>1. Що таке Сайт</h2>
+  <p>Сайт — безкоштовний інформаційний сервіс. Він показує добірки товарів, їхні характеристики, ціни та посилання на інтернет-магазини. Сайт не є інтернет-магазином: на ньому не можна оформити замовлення чи оплатити товар.</p>
+  <h2>2. Покупка товарів</h2>
+  <p>Договір купівлі-продажу ви укладаєте безпосередньо з магазином, на сайт якого перейшли. Ціну, наявність, оплату, доставку, гарантію, повернення й обмін визначає магазин за своїми правилами та законодавством України.</p>
+  <h2>3. Точність інформації</h2>
+  <p>Ми беремо характеристики й ціни з офіційних джерел і вказуємо дату оновлення. Ціни та наявність у магазині можуть змінитися раніше, ніж на Сайті. Остаточна ціна — та, що показує магазин під час оформлення замовлення. Поради в ефірах і на Сайті мають довідковий характер.</p>
+  <h2>4. Партнерські посилання</h2>
+  <p>Частина посилань партнерські. Якщо ви купите товар після переходу, магазин або партнерська мережа може сплатити нам винагороду. Ціна для вас від цього не змінюється.</p>
+  <h2>5. Інтелектуальна власність</h2>
+  <p>Назви та зображення товарів належать їхнім виробникам і використовуються для опису товару. Тексти й оформлення Сайту не можна копіювати без згоди власника.</p>
+  <h2>6. Відповідальність</h2>
+  <p>Власник Сайту не відповідає за якість товарів і дії магазинів. Претензії щодо замовлення направляйте магазину.</p>
+  <h2>7. Зміни умов</h2>
+  <p>Ми можемо оновлювати ці умови. Нова редакція діє з моменту публікації на цій сторінці.</p>
+  <p>Контакти власника — на сторінці <a href="/pro-nas">Про нас</a>.</p>
+</main>`;
+  return layout('Умови використання | BYP', body, { desc: 'Умови використання сайту byp.me.' });
+}
+
+export function privacyPage() {
+  const body = `${pageHeader}<main class="wrap legal">
+  <h1>Політика конфіденційності</h1>
+  <p class="muted">Редакція від ${esc(SITE.updated)}</p>
+  <p>Володілець даних — ${esc(SITE.owner)} (РНОКПП ${esc(SITE.rnokpp)}). Політика відповідає Закону України «Про захист персональних даних».</p>
+  <h2>1. Які дані ми збираємо</h2>
+  <p>Відвідувачам не потрібно реєструватися чи залишати ім’я, телефон або email. Ми записуємо знеособлену статистику: яку сторінку чи товар переглянули, на яку кнопку «Купити» натиснули, з якого джерела прийшли (наприклад, з ефіру) і час події. IP-адреси й імена в цю статистику не потрапляють.</p>
+  <h2>2. Технічні дані</h2>
+  <p>Сайт працює на інфраструктурі Cloudflare. Cloudflare обробляє технічні дані запитів (зокрема IP-адресу) для доставки сторінок, захисту від атак і знеособленої веб-аналітики без cookie.</p>
+  <h2>3. Cookie</h2>
+  <p>Для відвідувачів Сайт не встановлює рекламних чи відстежувальних cookie. Технічний cookie використовується лише для входу ведучого в панель керування.</p>
+  <h2>4. Перехід у магазин</h2>
+  <p>Коли ви натискаєте «Купити», ви переходите на сайт магазину, іноді через партнерську мережу (наприклад, Admitad). Ці сервіси можуть встановлювати власні cookie, щоб зарахувати покупку. Їхню роботу регулюють їхні власні політики конфіденційності.</p>
+  <h2>5. Мета обробки</h2>
+  <p>Статистику використовуємо, щоб розуміти, які товари корисні глядачам, і покращувати вітрину. Ми не продаємо й не передаємо дані третім особам, крім випадків, передбачених законом.</p>
+  <h2>6. Ваші права</h2>
+  <p>Ви маєте права, передбачені статтею 8 Закону «Про захист персональних даних», зокрема знати про обробку даних, вимагати їх виправлення чи видалення. Звернення надсилайте за контактами на сторінці <a href="/pro-nas">Про нас</a>.</p>
+</main>`;
+  return layout('Політика конфіденційності | BYP', body, { desc: 'Як byp.me обробляє дані відвідувачів.' });
 }
 
 function bestOffer(p) {
@@ -116,7 +198,8 @@ export function productPage(host, p) {
   });
 }
 
-export function landingPage() {
+export function landingPage(items = []) {
+  const picks = items.slice(0, 6);
   const body = `<header class="top"><span class="logo">BYP</span><span class="host">Boost Your Product</span></header>
 <main class="wrap landing">
   <h1>Консультація в прямому ефірі. Покупка — в один клік.</h1>
@@ -127,6 +210,14 @@ export function landingPage() {
     <li>Купуйте в офіційному магазині за його звичайною ціною.</li>
   </ol>
   <p><a class="btn big" href="/vic">Відкрити вітрину ефіру</a></p>
+  ${picks.length ? `<h2>Моделі з ефіру</h2><section class="list">${picks.map((p) => productCard(p, 'vic', { pos: p.position })).join('')}</section>` : ''}
+  <h2>Що ми порівнюємо</h2>
+  <ul class="cats">
+    <li><b>Зарядні станції</b> — живлення котла, холодильника, роутера й ноутбука під час відключень.</li>
+    <li><b>Інвертори та акумулятори</b> — резервне живлення квартири чи будинку.</li>
+    <li><b>Генератори</b> — для довгих відключень і приватного будинку.</li>
+    <li><b>Сонячні панелі</b> — підзарядка станції без мережі.</li>
+  </ul>
   <p class="disclosure">${esc(DISCLOSURE)}</p>
 </main>`;
   return layout('BYP — енергонезалежність: зарядні станції з консультацією в ефірі', body, {
@@ -137,13 +228,14 @@ export function landingPage() {
 export function loginPage(next) {
   return layout('Вхід | BYP', `<main class="wrap narrow"><h1>Вхід ведучого</h1>
 <form id="login"><label>Токен доступу<input type="password" name="token" autocomplete="current-password" required></label><button class="btn">Увійти</button><p id="err" class="err" hidden>Невірний токен</p></form></main>
-<script>document.getElementById('login').onsubmit=async(e)=>{e.preventDefault();const r=await fetch('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:e.target.token.value})});if(r.ok)location.href=${JSON.stringify(next)};else document.getElementById('err').hidden=false;};</script>`);
+<script>document.getElementById('login').onsubmit=async(e)=>{e.preventDefault();const r=await fetch('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:e.target.token.value})});if(r.ok)location.href=${JSON.stringify(next)};else document.getElementById('err').hidden=false;};</script>`, { foot: false, head: '<meta name="robots" content="noindex">' });
 }
 
 export function adminPage(kind) {
   const nav = `<nav class="adminnav"><a href="/control"${kind === 'control' ? ' class="on"' : ''}>Пульт</a><a href="/catalog"${kind === 'catalog' ? ' class="on"' : ''}>Каталог</a><a href="/analytics">Аналітика</a><a href="/vic" target="_blank">Вітрина ↗</a><a href="/logout">Вийти</a></nav>`;
   return layout(kind === 'control' ? 'Пульт ефіру | BYP' : 'Каталог | BYP', `${nav}<main class="wrap admin" id="app"><p class="muted">Завантаження…</p></main>`, {
     bodyClass: 'admin-body',
+    foot: false,
     head: '<meta name="robots" content="noindex">',
     scripts: `<script src="/static/${kind}.js" defer></script>`,
   });
@@ -169,5 +261,5 @@ export async function analyticsPage(env, daysParam) {
 <h2>По товарах</h2>${table(['Товар', 'Перегляди картки', 'Переходи', 'BOOST'], byProduct.map((r) => `<tr><td>${esc(r.name || r.product_id)}</td><td>${r.views}</td><td>${r.clicks}</td><td>${r.boosts}</td></tr>`))}
 <h2>Голосові команди</h2>${table(['Час (UTC)', 'Фраза', 'Результат'], commands.map((r) => { const d = JSON.parse(r.detail || '{}'); return `<tr><td>${r.ts}</td><td>${esc(d.text)}</td><td>${esc(d.status)}${r.product_id ? ` → ${esc(r.product_id)}` : ''}</td></tr>`; }))}
 <p class="muted">Продажі та комісія — у кабінеті партнерської мережі. Постбек підключимо після схвалення програм.</p></main>`;
-  return layout('Аналітика | BYP', body, { bodyClass: 'admin-body', head: '<meta name="robots" content="noindex">' });
+  return layout('Аналітика | BYP', body, { bodyClass: 'admin-body', foot: false, head: '<meta name="robots" content="noindex">' });
 }
