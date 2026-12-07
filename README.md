@@ -1,5 +1,25 @@
 # BYP.me — MVP витрины эфира
 
+> **Новый компьютер или новый сеанс Claude: начните с [docs/HANDOFF.md](docs/HANDOFF.md).**
+
+## Архитектура (план)
+
+| Модуль | Задача | Инструмент | Статус |
+|---|---|---|---|
+| Broadcast | Прямые эфиры | Нативные приложения TikTok и YouTube | ✅ |
+| Listener | Комментарии зрителей | YouTube Live Chat API, TikTok Listener (`listener/`) | ✅ |
+| Chat Filter | Спам, повторы, приоритет вопросов | Node.js-правила; AI — после выбора модели | ✅ / ⏳ AI |
+| AI Copilot | Консультации, сравнения, расчёты | Голосовая модель реального времени (Gemini Live или OpenAI), выбор после теста | ⏳ |
+| Voice Input | Команды ведущего | Распознавание речи в Chrome | ✅ |
+| Voice Output | Вопросы и подсказки в наушник | Синтез речи браузера; позже голосовая модель | ✅ |
+| Booster | Команда → товар эфира | Backend API | ✅ |
+| Catalog | Товары и предложения | Cloudflare D1 | ✅ |
+| Importer | Товары по ссылке или из фидов | Разбор страницы; фиды Admitad | ✅ / ⏳ фиды |
+| Storefront | Витрина | Cloudflare Workers | ✅ |
+| Sync | Активная карточка без перезагрузки | WebSocket (Durable Object) | ✅ |
+| Messenger | Ссылка в чат | YouTube liveChatMessages.insert | ⏳ |
+| Analytics | Посещения, клики, BOOST, продажи | Backend + постбек Admitad | ✅ |
+
 Cloudflare Worker + D1 + Durable Object. Без фреймворков, витрина рендерится на сервере.
 
 ## Что работает
