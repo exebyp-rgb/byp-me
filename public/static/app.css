@@ -108,3 +108,7 @@ textarea{min-height:90px}
 .foot-nav a:hover{text-decoration:underline}
 .legal h2{font-size:18px;margin-top:24px}
 .cats{padding-left:18px}.cats li{margin:6px 0}
+.contact{display:grid;gap:12px;max-width:520px}
+.contact label{display:grid;gap:4px;font-size:14px}
+.contact input,.contact textarea{font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.contact .hp{position:absolute;left:-9999px}

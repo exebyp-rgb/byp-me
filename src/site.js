@@ -3,7 +3,7 @@ export const SITE = {
   brand: 'BYP.me',
   owner: 'ФОП Стукалов Віктор',
   rnokpp: '2381111998',
-  email: '',
+  email: 'hello@byp.me',
   phone: '',
   address: '',
   // Ownership verification for partner networks (Admitad etc.): paste the exact <meta ...> tag here.

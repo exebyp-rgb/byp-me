@@ -119,6 +119,32 @@ async function api(req, env, ctx, path) {
     return h ? json({ boosted: h.boosted_product_id, at: h.boosted_at }) : json({ error: 'not_found' }, 404);
   }
 
+  // public: contact form -> email via Resend
+  if (path === '/api/contact' && req.method === 'POST') {
+    const f = await req.json().catch(() => ({}));
+    const name = String(f.name || '').trim().slice(0, 100);
+    const email = String(f.email || '').trim().slice(0, 200);
+    const message = String(f.message || '').trim().slice(0, 4000);
+    // honeypot + "filled in under 3 seconds" = bot; pretend success
+    if (f.website || Date.now() - Number(f.t || 0) < 3000) return json({ ok: true });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || message.length < 5) return json({ ok: false, error: 'invalid' }, 400);
+    if (!env.RESEND_API_KEY) return json({ ok: false, error: 'not_configured' }, 503);
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        from: env.CONTACT_FROM || 'BYP.me <noreply@byp.me>',
+        to: [env.CONTACT_TO || 'hello@byp.me'],
+        reply_to: email,
+        subject: `byp.me: повідомлення від ${name || email}`,
+        text: `Ім'я: ${name || '—'}\nEmail: ${email}\n\n${message}`,
+      }),
+    });
+    if (!r.ok) return json({ ok: false, error: 'send_failed' }, 502);
+    logEvent(env, ctx, { type: 'contact' });
+    return json({ ok: true });
+  }
+
   if (!isAdmin(req, env)) return json({ error: 'unauthorized' }, 401);
   const host = url.searchParams.get('host') || 'vic';
 

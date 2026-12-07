@@ -47,8 +47,18 @@ export function aboutPage() {
   <h2>Реквізити й контакти</h2>
   <table class="spec-table">${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${k === 'Email' || k === 'Телефон' ? v : esc(v)}</td></tr>`).join('')}</table>
   <p>Питання щодо товару, оплати, доставки чи гарантії вирішує магазин, у якому ви зробили покупку.</p>
+  <h2 id="napysaty">Написати нам</h2>
+  <form id="contact" class="contact">
+    <label>Ім’я<input name="name" maxlength="100" autocomplete="name"></label>
+    <label>Email для відповіді<input name="email" type="email" maxlength="200" required autocomplete="email"></label>
+    <label>Повідомлення<textarea name="message" rows="5" maxlength="4000" required></textarea></label>
+    <label class="hp" aria-hidden="true">Сайт<input name="website" tabindex="-1" autocomplete="off"></label>
+    <button class="btn">Надіслати</button>
+    <p id="contact-status" class="muted" role="status"></p>
+  </form>
 </main>`;
-  return layout('Про нас і контакти | BYP', body, { desc: 'Про сервіс BYP, реквізити та контакти.' });
+  const script = `<script>(()=>{const f=document.getElementById('contact'),s=document.getElementById('contact-status'),t=Date.now();f.onsubmit=async(e)=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));d.t=t;f.querySelector('button').disabled=true;s.textContent='Надсилаємо…';try{const r=await fetch('/api/contact',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});if(r.ok){f.reset();s.textContent='Дякуємо! Ми відповімо на вказаний email.';}else{s.textContent=r.status===400?'Перевірте email і текст повідомлення.':'Не вдалося надіслати. Напишіть нам на ${esc(SITE.email)}.';}}catch{s.textContent='Немає з’єднання. Спробуйте ще раз.';}f.querySelector('button').disabled=false;};})();</script>`;
+  return layout('Про нас і контакти | BYP', body, { desc: 'Про сервіс BYP, реквізити та контакти.', scripts: script });
 }
 
 export function termsPage() {
@@ -82,6 +92,7 @@ export function privacyPage() {
   <p>Володілець даних — ${esc(SITE.owner)} (РНОКПП ${esc(SITE.rnokpp)}). Політика відповідає Закону України «Про захист персональних даних».</p>
   <h2>1. Які дані ми збираємо</h2>
   <p>Відвідувачам не потрібно реєструватися чи залишати ім’я, телефон або email. Ми записуємо знеособлену статистику: яку сторінку чи товар переглянули, на яку кнопку «Купити» натиснули, з якого джерела прийшли (наприклад, з ефіру) і час події. IP-адреси й імена в цю статистику не потрапляють.</p>
+  <p>Якщо ви пишете нам через форму на сторінці «Про нас», ми отримуємо ваше ім’я, email і текст повідомлення. Їх використовуємо лише для відповіді. Лист доставляє сервіс Resend; на сайті ці дані не зберігаються.</p>
   <h2>2. Технічні дані</h2>
   <p>Сайт працює на інфраструктурі Cloudflare. Cloudflare обробляє технічні дані запитів (зокрема IP-адресу) для доставки сторінок, захисту від атак і знеособленої веб-аналітики без cookie.</p>
   <h2>3. Cookie</h2>
