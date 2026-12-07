@@ -7,6 +7,6 @@ export const SITE = {
   phone: '',
   address: '',
   // Ownership verification for partner networks (Admitad etc.): paste the exact <meta ...> tag here.
-  verifyMeta: '',
+  verifyMeta: '<meta name="mitgo-verification" content="da767c45-49e1-45d9-bfa9-d009f5c50984" />',
   updated: '07.12.2026',
 };
