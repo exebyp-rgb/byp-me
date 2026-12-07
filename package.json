@@ -1,0 +1,11 @@
+{
+  "name": "byp",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "db:local": "wrangler d1 migrations apply byp --local && wrangler d1 execute byp --local --file=seed/seed.sql",
+    "test": "node --test test/*.test.js",
+    "deploy": "wrangler deploy"
+  }
+}

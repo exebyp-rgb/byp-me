@@ -1,0 +1,281 @@
+import { DurableObject } from 'cloudflare:workers';
+import { matchCommand } from './matcher.js';
+import { importFromUrl, slugify } from './importer.js';
+import { layout, esc, productCard, productPage, storefrontPage, landingPage, adminPage, loginPage, analyticsPage } from './views.js';
+
+const RESERVED = new Set(['api', 'go', 'live', 'static', 'catalog', 'control', 'analytics', 'login', 'logout', 'favicon.ico', 'robots.txt', 'sitemap.xml']);
+const BOT_UA = /bot|crawl|spider|slurp|facebookexternalhit|preview|headless|lighthouse|curl|wget|python|monitor/i;
+
+// ---------- live room: one Durable Object per host, pushes BOOST to every open storefront ----------
+export class LiveRoom extends DurableObject {
+  async fetch(req) {
+    const url = new URL(req.url);
+    if (url.pathname === '/broadcast') {
+      const msg = await req.text();
+      for (const ws of this.ctx.getWebSockets()) { try { ws.send(msg); } catch {} }
+      return Response.json({ sent: this.ctx.getWebSockets().length });
+    }
+    if (url.pathname === '/count') return Response.json({ viewers: this.ctx.getWebSockets().length });
+    if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected websocket', { status: 426 });
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  webSocketMessage(ws, msg) { if (msg === 'ping') ws.send('pong'); }
+  webSocketClose(ws, code) { try { ws.close(code, 'bye'); } catch {} }
+  webSocketError(ws) { try { ws.close(1011, 'error'); } catch {} }
+}
+
+const room = (env, host) => env.LIVE.get(env.LIVE.idFromName(host));
+
+// ---------- helpers ----------
+const json = (data, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } });
+const html = (body, status = 200, extra = {}) => new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', ...extra } });
+const parse = (s, d = []) => { try { return JSON.parse(s); } catch { return d; } };
+
+function cookie(req, name) {
+  const m = (req.headers.get('cookie') || '').match(new RegExp(`(?:^|; )${name}=([^;]+)`));
+  return m ? decodeURIComponent(m[1]) : null;
+}
+function isAdmin(req, env) {
+  const t = cookie(req, 'byp_admin') || (req.headers.get('authorization') || '').replace(/^Bearer /, '');
+  return !!env.ADMIN_TOKEN && !!t && timingSafeEqual(t, env.ADMIN_TOKEN);
+}
+function timingSafeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let r = 0;
+  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
+}
+
+function hydrate(row) {
+  if (!row) return row;
+  return { ...row, specs: parse(row.specs), pros: parse(row.pros), cons: parse(row.cons), sources: parse(row.sources) };
+}
+
+async function getHost(env, slug) {
+  return env.DB.prepare('SELECT * FROM hosts WHERE slug = ?').bind(slug).first();
+}
+
+async function offersFor(env, ids) {
+  if (!ids.length) return {};
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM offers WHERE product_id IN (${ids.map(() => '?').join(',')}) ORDER BY in_stock DESC, price IS NULL, price ASC`
+  ).bind(...ids).all();
+  const map = {};
+  for (const o of results) (map[o.product_id] ||= []).push(o);
+  return map;
+}
+
+async function showItems(env, host) {
+  const { results } = await env.DB.prepare(
+    `SELECT p.*, s.position FROM show_items s JOIN products p ON p.id = s.product_id WHERE s.host_slug = ? ORDER BY s.position`
+  ).bind(host).all();
+  const offers = await offersFor(env, results.map((r) => r.id));
+  return results.map((r) => ({ ...hydrate(r), offers: offers[r.id] || [] }));
+}
+
+async function getProduct(env, id) {
+  const p = hydrate(await env.DB.prepare('SELECT * FROM products WHERE id = ?').bind(id).first());
+  if (!p) return null;
+  p.offers = (await offersFor(env, [id]))[id] || [];
+  return p;
+}
+
+function logEvent(env, ctx, ev) {
+  ctx.waitUntil(env.DB.prepare('INSERT INTO events (host_slug, type, product_id, offer_id, source, detail) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(ev.host ?? null, ev.type, ev.product ?? null, ev.offer ?? null, ev.source ?? null, ev.detail ?? null).run().catch(() => {}));
+}
+
+async function boost(env, ctx, host, productId, source) {
+  const product = await getProduct(env, productId);
+  if (!product) return { ok: false, error: 'product_not_found' };
+  const at = new Date().toISOString();
+  await env.DB.prepare('UPDATE hosts SET boosted_product_id = ?, boosted_at = ?, pending_product_id = NULL, pending_at = NULL WHERE slug = ?').bind(productId, at, host).run();
+  logEvent(env, ctx, { host, type: 'boost', product: productId, source });
+  const pos = (await env.DB.prepare('SELECT position FROM show_items WHERE host_slug = ? AND product_id = ?').bind(host, productId).first())?.position || 0;
+  const msg = JSON.stringify({ type: 'boost', id: productId, at, card: productCard(product, host, { boosted: true, pos }) });
+  const res = await room(env, host).fetch('https://room/broadcast', { method: 'POST', body: msg });
+  const { sent } = await res.json();
+  return { ok: true, product: { id: product.id, name: product.name }, viewers: sent, link: `/${host}/${product.id}`, at };
+}
+
+// ---------- admin API ----------
+async function api(req, env, ctx, path) {
+  const url = new URL(req.url);
+
+  if (path === '/api/login' && req.method === 'POST') {
+    const { token } = await req.json().catch(() => ({}));
+    if (!env.ADMIN_TOKEN || !token || !timingSafeEqual(String(token), env.ADMIN_TOKEN)) return json({ ok: false }, 401);
+    return new Response(JSON.stringify({ ok: true }), {
+      headers: { 'content-type': 'application/json', 'set-cookie': `byp_admin=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000` },
+    });
+  }
+
+  // public: current state for polling fallback
+  const pub = path.match(/^\/api\/public\/([a-z0-9-]+)\/state$/);
+  if (pub) {
+    const h = await getHost(env, pub[1]);
+    return h ? json({ boosted: h.boosted_product_id, at: h.boosted_at }) : json({ error: 'not_found' }, 404);
+  }
+
+  if (!isAdmin(req, env)) return json({ error: 'unauthorized' }, 401);
+  const host = url.searchParams.get('host') || 'vic';
+
+  if (path === '/api/show' && req.method === 'GET') {
+    const h = await getHost(env, host);
+    const items = await showItems(env, host);
+    const viewers = await (await room(env, host).fetch('https://room/count')).json();
+    return json({ host: h, items, ...viewers });
+  }
+  if (path === '/api/show' && req.method === 'POST') {
+    const { product_ids = [] } = await req.json();
+    const stmts = [env.DB.prepare('DELETE FROM show_items WHERE host_slug = ?').bind(host)];
+    product_ids.forEach((id, i) => stmts.push(env.DB.prepare('INSERT INTO show_items (host_slug, product_id, position) VALUES (?, ?, ?)').bind(host, id, i + 1)));
+    await env.DB.batch(stmts);
+    return json({ ok: true, count: product_ids.length });
+  }
+  if (path === '/api/boost' && req.method === 'POST') {
+    const { product_id, source = 'manual' } = await req.json();
+    const r = await boost(env, ctx, host, product_id, source);
+    return json(r, r.ok ? 200 : 404);
+  }
+  if (path === '/api/boost/command' && req.method === 'POST') {
+    const { text } = await req.json();
+    const items = await showItems(env, host);
+    const m = matchCommand(text, items.map((i) => ({ id: i.id, name: i.name, aliases: i.aliases, position: i.position })));
+    logEvent(env, ctx, { host, type: 'command', product: m.item?.id, source: 'voice', detail: JSON.stringify({ text, status: m.status }) });
+    if (m.status === 'confirm') {
+      const h = await getHost(env, host);
+      if (!h?.pending_product_id) return json({ ok: false, status: 'no_suggestion' });
+      return json({ ...(await boost(env, ctx, host, h.pending_product_id, 'confirm')), status: 'ok', by: 'confirm' });
+    }
+    if (m.status !== 'ok') {
+      return json({ ok: false, status: m.status, query: m.query, candidates: (m.candidates || []).map((c) => ({ id: c.item.id, name: c.item.name, position: c.item.position })) });
+    }
+    return json({ ...(await boost(env, ctx, host, m.item.id, 'voice')), status: 'ok', score: Math.round(m.score * 100) / 100 });
+  }
+  // copilot (or the host by hand) proposes a product; the host confirms with "так, бустим"
+  if (path === '/api/suggest' && req.method === 'POST') {
+    const { product_id } = await req.json();
+    if (product_id) {
+      const p = await env.DB.prepare('SELECT p.id, p.name FROM show_items s JOIN products p ON p.id = s.product_id WHERE s.host_slug = ? AND p.id = ?').bind(host, product_id).first();
+      if (!p) return json({ ok: false, error: 'not_in_show' }, 404);
+      await env.DB.prepare('UPDATE hosts SET pending_product_id = ?, pending_at = ? WHERE slug = ?').bind(p.id, new Date().toISOString(), host).run();
+      logEvent(env, ctx, { host, type: 'suggest', product: p.id });
+      return json({ ok: true, product: p });
+    }
+    await env.DB.prepare('UPDATE hosts SET pending_product_id = NULL, pending_at = NULL WHERE slug = ?').bind(host).run();
+    return json({ ok: true, product: null });
+  }
+  if (path === '/api/unboost' && req.method === 'POST') {
+    await env.DB.prepare('UPDATE hosts SET boosted_product_id = NULL, boosted_at = NULL WHERE slug = ?').bind(host).run();
+    await room(env, host).fetch('https://room/broadcast', { method: 'POST', body: JSON.stringify({ type: 'unboost' }) });
+    return json({ ok: true });
+  }
+
+  if (path === '/api/products' && req.method === 'GET') {
+    const { results } = await env.DB.prepare('SELECT * FROM products ORDER BY brand, name').all();
+    const offers = await offersFor(env, results.map((r) => r.id));
+    return json(results.map((r) => ({ ...hydrate(r), offers: offers[r.id] || [] })));
+  }
+  if (path === '/api/products' && req.method === 'POST') {
+    const p = await req.json();
+    if (!p.name) return json({ error: 'name_required' }, 400);
+    const id = p.id || slugify(p.name);
+    const today = new Date().toISOString().slice(0, 10);
+    const stmts = [
+      env.DB.prepare(`INSERT INTO products (id, name, brand, category, image, aliases, summary, specs, pros, cons, sources, verified, updated_at)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+        ON CONFLICT(id) DO UPDATE SET name=?2, brand=?3, category=?4, image=?5, aliases=?6, summary=?7, specs=?8, pros=?9, cons=?10, sources=?11, verified=?12, updated_at=?13`)
+        .bind(id, p.name, p.brand || null, p.category || 'Зарядні станції', p.image || null, p.aliases || '', p.summary || null,
+          JSON.stringify(p.specs || []), JSON.stringify(p.pros || []), JSON.stringify(p.cons || []), JSON.stringify(p.sources || []), p.verified ? 1 : 0, today),
+      env.DB.prepare('DELETE FROM offers WHERE product_id = ?').bind(id),
+    ];
+    for (const o of p.offers || []) {
+      if (!o.url) continue;
+      stmts.push(env.DB.prepare('INSERT INTO offers (product_id, shop, url, affiliate_url, price, old_price, in_stock, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(id, o.shop || new URL(o.url).hostname, o.url, o.affiliate_url || null, o.price ? Number(o.price) : null, o.old_price ? Number(o.old_price) : null, o.in_stock === false ? 0 : 1, today));
+    }
+    await env.DB.batch(stmts);
+    return json({ ok: true, id });
+  }
+  const del = path.match(/^\/api\/products\/([a-z0-9-]+)$/);
+  if (del && req.method === 'DELETE') {
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM show_items WHERE product_id = ?').bind(del[1]),
+      env.DB.prepare('DELETE FROM offers WHERE product_id = ?').bind(del[1]),
+      env.DB.prepare('DELETE FROM products WHERE id = ?').bind(del[1]),
+    ]);
+    return json({ ok: true });
+  }
+  if (path === '/api/import' && req.method === 'POST') {
+    const { url: target } = await req.json();
+    try { return json({ ok: true, draft: await importFromUrl(target) }); } catch (e) { return json({ ok: false, error: String(e.message || e) }, 422); }
+  }
+  return json({ error: 'not_found' }, 404);
+}
+
+// ---------- router ----------
+export default {
+  async fetch(req, env, ctx) {
+    const url = new URL(req.url);
+    let path = url.pathname.replace(/\/+$/, '') || '/';
+    const seg = path.split('/').filter(Boolean);
+
+    if (seg[0] === 'static' || path === '/favicon.ico') return env.ASSETS.fetch(req);
+    if (path === '/robots.txt') return new Response(`User-agent: *\nDisallow: /control\nDisallow: /catalog\nDisallow: /analytics\nDisallow: /go/\nDisallow: /api/\nSitemap: ${url.origin}/sitemap.xml\n`);
+    if (seg[0] === 'api') return api(req, env, ctx, path);
+
+    if (path === '/sitemap.xml') {
+      const { results } = await env.DB.prepare('SELECT s.host_slug, p.id, p.updated_at FROM show_items s JOIN products p ON p.id = s.product_id').all();
+      const hosts = [...new Set(results.map((r) => r.host_slug))];
+      const urls = [`${url.origin}/`, ...hosts.map((h) => `${url.origin}/${h}`), ...results.map((r) => `${url.origin}/${r.host_slug}/${r.id}`)];
+      return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${esc(u)}</loc></url>`).join('')}</urlset>`, { headers: { 'content-type': 'application/xml' } });
+    }
+
+    // live websocket: /live/vic
+    if (seg[0] === 'live' && seg[1]) return room(env, seg[1]).fetch(req);
+
+    // affiliate redirect: /go/123?h=vic
+    if (seg[0] === 'go' && /^\d+$/.test(seg[1] || '')) {
+      const offer = await env.DB.prepare('SELECT * FROM offers WHERE id = ?').bind(Number(seg[1])).first();
+      if (!offer) return html(layout('Не знайдено', '<p>Посилання не знайдено.</p>'), 404);
+      if (!BOT_UA.test(req.headers.get('user-agent') || '')) {
+        logEvent(env, ctx, { host: url.searchParams.get('h'), type: 'click', product: offer.product_id, offer: offer.id, source: offer.affiliate_url ? 'affiliate' : 'direct' });
+      }
+      return Response.redirect(offer.affiliate_url || offer.url, 302);
+    }
+
+    if (path === '/') return html(landingPage());
+    if (path === '/login') return html(loginPage(url.searchParams.get('next') || '/control'));
+    if (path === '/logout') return new Response(null, { status: 302, headers: { location: '/', 'set-cookie': 'byp_admin=; Path=/; Max-Age=0' } });
+
+    if (['control', 'catalog', 'analytics'].includes(seg[0])) {
+      if (!isAdmin(req, env)) return Response.redirect(`${url.origin}/login?next=${encodeURIComponent(path)}`, 302);
+      if (seg[0] === 'analytics') return html(await analyticsPage(env, url.searchParams.get('days')));
+      return html(adminPage(seg[0]));
+    }
+
+    if (RESERVED.has(seg[0])) return html(layout('Не знайдено', '<p>Сторінку не знайдено.</p>'), 404);
+
+    // storefront: /vic and /vic/<product>
+    const host = await getHost(env, seg[0]);
+    if (!host) return html(layout('Не знайдено', '<p>Вітрину не знайдено.</p>'), 404);
+    const isBot = BOT_UA.test(req.headers.get('user-agent') || '');
+
+    if (seg.length === 1) {
+      const items = await showItems(env, host.slug);
+      if (!isBot) logEvent(env, ctx, { host: host.slug, type: 'view', source: url.searchParams.get('src') || req.headers.get('referer') || null });
+      return html(storefrontPage(host, items), 200, { 'cache-control': 'no-store' });
+    }
+    if (seg.length === 2) {
+      const product = await getProduct(env, seg[1]);
+      if (!product) return html(layout('Не знайдено', '<p>Товар не знайдено.</p>'), 404);
+      if (url.searchParams.get('fragment')) return html(productCard(product, host.slug, { boosted: url.searchParams.get('fragment') === 'card' }));
+      if (!isBot) logEvent(env, ctx, { host: host.slug, type: 'view', product: product.id, source: url.searchParams.get('src') || req.headers.get('referer') || null });
+      return html(productPage(host, product));
+    }
+    return html(layout('Не знайдено', '<p>Сторінку не знайдено.</p>'), 404);
+  },
+};
