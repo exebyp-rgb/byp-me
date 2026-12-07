@@ -14,8 +14,12 @@
   const specsToText = (s) => (s || []).map(([k, v]) => `${k}: ${v}`).join('\n');
   const textToSpecs = (t) => t.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const i = l.indexOf(':'); return i > 0 ? [l.slice(0, i).trim(), l.slice(i + 1).trim()] : [l, '']; });
   const lines = (t) => t.split('\n').map((l) => l.trim()).filter(Boolean);
-  const offersToText = (o) => (o || []).map((x) => [x.shop, x.url, x.affiliate_url || '', x.price || '', x.in_stock === 0 || x.in_stock === false ? 'немає' : 'є'].join(' | ')).join('\n');
-  const textToOffers = (t) => lines(t).map((l) => { const [shop, url, affiliate_url, price, stock] = l.split('|').map((x) => x.trim()); return { shop, url, affiliate_url, price: price ? Number(price.replace(/\D/g, '')) : null, in_stock: stock !== 'немає' }; });
+  const offersToText = (o) => (o || []).map((x) => [x.shop, x.url, x.affiliate_url || '', x.price || '', x.in_stock === 0 || x.in_stock === false ? 'немає' : 'є', x.old_price || '', x.promo_code || '', x.promo_note || '', x.promo_until || ''].join(' | ').replace(/( \| )+$/, '')).join('\n');
+  const num = (v) => (v && /\d/.test(v) ? Number(v.replace(/\D/g, '')) : null);
+  const textToOffers = (t) => lines(t).map((l) => {
+    const [shop, url, affiliate_url, price, stock, old_price, promo_code, promo_note, promo_until] = l.split('|').map((x) => x.trim());
+    return { shop, url, affiliate_url, price: num(price), in_stock: stock !== 'немає', old_price: num(old_price), promo_code, promo_note, promo_until };
+  });
   const sourcesToText = (s) => (s || []).map((x) => `${x.title} | ${x.url}`).join('\n');
   const textToSources = (t) => lines(t).map((l) => { const [title, url] = l.split('|').map((x) => x.trim()); return { title, url: url || title }; });
 
@@ -31,7 +35,7 @@
 <label>Коротко (1–2 речення для вітрини)</label><textarea name="summary">${esc(p.summary)}</textarea>
 <label>Характеристики — «Назва: значення», кожна з нового рядка</label><textarea name="specs" rows="6">${esc(specsToText(p.specs))}</textarea>
 <div class="row"><div><label>Переваги (рядками)</label><textarea name="pros">${esc((p.pros || []).join('\n'))}</textarea></div><div><label>Що врахувати (рядками)</label><textarea name="cons">${esc((p.cons || []).join('\n'))}</textarea></div></div>
-<label>Пропозиції — «Магазин | URL | партнерський URL | ціна | є/немає»</label><textarea name="offers" rows="3">${esc(offersToText(p.offers))}</textarea>
+<label>Пропозиції — «Магазин | URL | партнерський URL | ціна | є/немає | стара ціна | промокод | умова промокоду | діє до РРРР-ММ-ДД». Кінцеві поля можна не писати</label><textarea name="offers" rows="3">${esc(offersToText(p.offers))}</textarea>
 <label>Джерела — «Назва | URL»</label><textarea name="sources" rows="2">${esc(sourcesToText(p.sources))}</textarea>
 ${p.description ? `<details><summary>Опис зі сторінки магазину</summary><p class="muted">${esc(p.description)}</p></details>` : ''}
 <label style="font-weight:400"><input type="checkbox" name="verified" style="width:auto"${p.verified ? ' checked' : ''}> Факти перевірено за джерелом</label>

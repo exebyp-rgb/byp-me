@@ -48,6 +48,31 @@ function timingSafeEqual(a, b) {
   return r === 0;
 }
 
+// traffic source label: ?src=tiktok, else remembered cookie, else referrer host
+function trafficSource(req, url) {
+  const clean = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 30) || null;
+  const p = clean(url.searchParams.get('src'));
+  if (p) return p;
+  const c = clean(cookie(req, 'byp_src'));
+  if (c) return c;
+  try { const r = new URL(req.headers.get('referer') || ''); if (r.hostname !== url.hostname) return clean(r.hostname.replace(/^(www|m)\./, '').split('.')[0]); } catch {}
+  return null;
+}
+const srcCookie = (url) => {
+  const v = String(url.searchParams.get('src') || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 30);
+  return v ? { 'set-cookie': `byp_src=${v}; Path=/; Max-Age=604800; Secure; SameSite=Lax` } : {};
+};
+
+// add SubIDs to affiliate links so the network reports sales per host / source / product / day
+export function withSubids(link, { host, src, product }) {
+  let u;
+  try { u = new URL(link); } catch { return link; }
+  const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const set = { subid: host, subid1: src, subid2: product, subid3: day };
+  for (const [k, v] of Object.entries(set)) if (v && !u.searchParams.has(k)) u.searchParams.set(k, String(v).slice(0, 50));
+  return u.href;
+}
+
 function hydrate(row) {
   if (!row) return row;
   return { ...row, specs: parse(row.specs), pros: parse(row.pros), cons: parse(row.cons), sources: parse(row.sources) };
@@ -145,6 +170,23 @@ async function api(req, env, ctx, path) {
     return json({ ok: true });
   }
 
+  // public: Admitad postback -> conversions. URL set in Admitad: /api/postback?key=...&order_id={order_id}&status={status}...
+  if (path === '/api/postback') {
+    const q = url.searchParams;
+    if (!env.POSTBACK_KEY || !timingSafeEqual(String(q.get('key') || ''), env.POSTBACK_KEY)) return json({ ok: false }, 403);
+    const orderId = q.get('order_id') || q.get('action_id');
+    if (!orderId) return json({ ok: false, error: 'order_id' }, 400);
+    const num = (k) => { const n = Number(String(q.get(k) || '').replace(',', '.')); return Number.isFinite(n) && q.get(k) ? n : null; };
+    const raw = String(q.get('status') || '').toLowerCase();
+    const status = /approved|confirmed|1$/.test(raw) ? 'approved' : /declined|rejected|cancel|2$/.test(raw) ? 'declined' : 'pending';
+    const v = (k) => (q.get(k) || '').slice(0, 100) || null;
+    await env.DB.prepare(`INSERT INTO conversions (order_id, network, program, status, order_sum, payment, currency, subid, subid1, subid2, subid3, action_date, updated_at)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, datetime('now'))
+      ON CONFLICT(order_id) DO UPDATE SET status=?4, order_sum=COALESCE(?5, order_sum), payment=COALESCE(?6, payment), program=COALESCE(?3, program), updated_at=datetime('now')`)
+      .bind(String(orderId).slice(0, 100), v('network') || 'admitad', v('offer_name'), status, num('order_sum'), num('payment'), v('currency'), v('subid'), v('subid1'), v('subid2'), v('subid3'), v('action_date')).run();
+    return json({ ok: true });
+  }
+
   if (!isAdmin(req, env)) return json({ error: 'unauthorized' }, 401);
   const host = url.searchParams.get('host') || 'vic';
 
@@ -220,8 +262,10 @@ async function api(req, env, ctx, path) {
     ];
     for (const o of p.offers || []) {
       if (!o.url) continue;
-      stmts.push(env.DB.prepare('INSERT INTO offers (product_id, shop, url, affiliate_url, price, old_price, in_stock, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(id, o.shop || new URL(o.url).hostname, o.url, o.affiliate_url || null, o.price ? Number(o.price) : null, o.old_price ? Number(o.old_price) : null, o.in_stock === false ? 0 : 1, today));
+      const until = /^\d{4}-\d{2}-\d{2}$/.test(o.promo_until || '') ? o.promo_until : null;
+      stmts.push(env.DB.prepare('INSERT INTO offers (product_id, shop, url, affiliate_url, price, old_price, in_stock, updated_at, promo_code, promo_note, promo_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(id, o.shop || new URL(o.url).hostname, o.url, o.affiliate_url || null, o.price ? Number(o.price) : null, o.old_price ? Number(o.old_price) : null, o.in_stock === false ? 0 : 1, today,
+          o.promo_code || null, o.promo_note || null, until));
     }
     await env.DB.batch(stmts);
     return json({ ok: true, id });
@@ -267,10 +311,13 @@ export default {
     if (seg[0] === 'go' && /^\d+$/.test(seg[1] || '')) {
       const offer = await env.DB.prepare('SELECT * FROM offers WHERE id = ?').bind(Number(seg[1])).first();
       if (!offer) return html(layout('Не знайдено', '<p>Посилання не знайдено.</p>'), 404);
+      const h = url.searchParams.get('h');
+      const src = trafficSource(req, url);
       if (!BOT_UA.test(req.headers.get('user-agent') || '')) {
-        logEvent(env, ctx, { host: url.searchParams.get('h'), type: 'click', product: offer.product_id, offer: offer.id, source: offer.affiliate_url ? 'affiliate' : 'direct' });
+        logEvent(env, ctx, { host: h, type: 'click', product: offer.product_id, offer: offer.id, source: src, detail: offer.affiliate_url ? 'affiliate' : 'direct' });
       }
-      return Response.redirect(offer.affiliate_url || offer.url, 302);
+      const target = offer.affiliate_url ? withSubids(offer.affiliate_url, { host: h, src, product: offer.product_id }) : offer.url;
+      return new Response(null, { status: 302, headers: { location: target, 'cache-control': 'no-store' } });
     }
 
     if (path === '/') return html(landingPage(await showItems(env, 'vic').catch(() => [])));
@@ -295,15 +342,15 @@ export default {
 
     if (seg.length === 1) {
       const items = await showItems(env, host.slug);
-      if (!isBot) logEvent(env, ctx, { host: host.slug, type: 'view', source: url.searchParams.get('src') || req.headers.get('referer') || null });
-      return html(storefrontPage(host, items), 200, { 'cache-control': 'no-store' });
+      if (!isBot) logEvent(env, ctx, { host: host.slug, type: 'view', source: trafficSource(req, url) });
+      return html(storefrontPage(host, items), 200, { 'cache-control': 'no-store', ...srcCookie(url) });
     }
     if (seg.length === 2) {
       const product = await getProduct(env, seg[1]);
       if (!product) return html(layout('Не знайдено', '<p>Товар не знайдено.</p>'), 404);
       if (url.searchParams.get('fragment')) return html(productCard(product, host.slug, { boosted: url.searchParams.get('fragment') === 'card' }));
-      if (!isBot) logEvent(env, ctx, { host: host.slug, type: 'view', product: product.id, source: url.searchParams.get('src') || req.headers.get('referer') || null });
-      return html(productPage(host, product));
+      if (!isBot) logEvent(env, ctx, { host: host.slug, type: 'view', product: product.id, source: trafficSource(req, url) });
+      return html(productPage(host, product), 200, srcCookie(url));
     }
     return html(layout('Не знайдено', '<p>Сторінку не знайдено.</p>'), 404);
   },

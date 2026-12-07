@@ -119,3 +119,7 @@ textarea{min-height:90px}
 .why-live li{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 .partners{margin-top:28px;padding:14px;border:1px dashed var(--line);border-radius:12px;background:var(--card)}
 .partners h2{margin-top:0}
+/* discount badge + promo code */
+.off{display:inline-block;background:#dc2626;color:#fff;font-size:13px;font-weight:800;border-radius:6px;padding:1px 6px;vertical-align:middle}
+.promo{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between;background:#fef9c3;border:1px dashed #ca8a04;border-radius:8px;padding:6px 10px;margin:0 0 8px;font-size:14px}
+.promo b{letter-spacing:.5px}

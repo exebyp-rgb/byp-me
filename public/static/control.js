@@ -49,6 +49,7 @@
 <h1>Пульт ефіру</h1>
 <div class="panel">
   <div class="row"><span>Посилання для закріпу і біо (одне на весь ефір): <a href="/${HOST}" target="_blank"><b>${esc(link)}</b></a></span><button class="btn small ghost" id="copy">Копіювати</button></div>
+  <p class="muted" style="margin:6px 0 0">Окремі посилання для кожного акаунта, щоб бачити, звідки продажі: ${['tiktok', 'youtube', 'telegram'].map((s) => `<code>${esc(link)}?src=${s}</code>`).join(' · ')}</p>
   <div class="row" style="margin-top:8px"><b style="flex:0 0 auto">Нагорі вітрини:</b><span id="cur">${cur ? esc(cur.name) : '<span class="muted">нічого</span>'}</span><span class="muted" style="flex:0 0 auto">відкрито вітрин: <b id="viewers">${state.viewers ?? 0}</b></span>${cur ? '<button class="btn small gray" id="unboost">Зняти</button>' : ''}</div>
 </div>
 ${pend ? `<div class="panel" style="border:2px solid #f59e0b"><div class="row"><span>Суфлер пропонує: <b>${esc(pend.name)}</b>. Скажіть «так, бустим».</span><button class="btn red" id="confirm">Бустим</button><button class="btn small ghost" id="reject">Відхилити</button></div></div>` : ''}

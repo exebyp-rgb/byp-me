@@ -120,11 +120,22 @@ function buyButton(o, host, cls = 'btn') {
   return `<a class="${cls}" href="/go/${o.id}?h=${esc(host)}" rel="nofollow sponsored noopener" target="_blank">Купити в ${esc(o.shop)}</a>`;
 }
 
+export const discount = (o) => (o?.price && o?.old_price > o.price ? Math.round((1 - o.price / o.old_price) * 100) : 0);
+
+const promoActive = (o) => o?.promo_code && (!o.promo_until || o.promo_until >= new Date().toISOString().slice(0, 10));
+
+function promoBlock(o) {
+  if (!promoActive(o)) return '';
+  const until = o.promo_until ? ` · до ${o.promo_until.slice(8, 10)}.${o.promo_until.slice(5, 7)}` : '';
+  return `<div class="promo"><span>Промокод <b>${esc(o.promo_code)}</b>${o.promo_note ? ` — ${esc(o.promo_note)}` : ''}${until}</span><button type="button" class="btn small ghost" data-copy="${esc(o.promo_code)}" onclick="navigator.clipboard.writeText(this.dataset.copy).then(()=>{this.textContent='Скопійовано ✓'})">Скопіювати</button></div>`;
+}
+
 function priceBlock(o) {
   if (!o) return '<div class="price muted">Немає пропозицій</div>';
   const p = uah(o.price);
-  if (!p) return '<div class="price muted">Ціна — у магазині</div>';
-  return `<div class="price">${p}${o.old_price ? ` <s>${uah(o.old_price)}</s>` : ''}${o.in_stock ? '' : ' <small class="muted">немає в наявності</small>'}</div>`;
+  if (!p) return `<div class="price muted">Ціна — у магазині</div>${promoBlock(o)}`;
+  const d = discount(o);
+  return `<div class="price">${p}${d ? ` <s>${uah(o.old_price)}</s> <span class="off">−${d}%</span>` : ''}${o.in_stock ? '' : ' <small class="muted">немає в наявності</small>'}</div>${promoBlock(o)}`;
 }
 
 export function productCard(p, host, { boosted = false, pos = 0 } = {}) {
@@ -199,7 +210,7 @@ export function productPage(host, p) {
     ${p.pros?.length ? `<div><h2>Переваги</h2><ul class="pros">${p.pros.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
     ${p.cons?.length ? `<div><h2>Що врахувати</h2><ul class="cons">${p.cons.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
   </div>
-  ${offers.length ? `<h2>Де купити</h2><table class="offers">${offers.map((x) => `<tr><td>${esc(x.shop)}</td><td>${uah(x.price) || 'ціна в магазині'}</td><td>${x.in_stock ? 'є' : 'немає'}</td><td><a class="btn small" href="/go/${x.id}?h=${esc(host.slug)}" rel="nofollow sponsored noopener" target="_blank">Купити</a></td></tr>`).join('')}</table>` : ''}
+  ${offers.length ? `<h2>Де купити</h2><table class="offers">${offers.map((x) => `<tr><td>${esc(x.shop)}</td><td>${uah(x.price) || 'ціна в магазині'}${discount(x) ? ` <span class="off">−${discount(x)}%</span>` : ''}${promoActive(x) ? `<br><small>код <b>${esc(x.promo_code)}</b></small>` : ''}</td><td>${x.in_stock ? 'є' : 'немає'}</td><td><a class="btn small" href="/go/${x.id}?h=${esc(host.slug)}" rel="nofollow sponsored noopener" target="_blank">Купити</a></td></tr>`).join('')}</table>` : ''}
   <p class="sources">Джерела: ${(p.sources || []).map((s) => `<a href="${esc(s.url)}" rel="nofollow noopener" target="_blank">${esc(s.title)}</a>`).join(', ') || '—'}. Оновлено ${esc(p.updated_at)}.${p.verified ? '' : ' <b>Дані уточнюються.</b>'}</p>
   <p class="disclosure">${esc(DISCLOSURE)}</p>
 </main>`;
@@ -278,10 +289,12 @@ export async function analyticsPage(env, daysParam) {
   const days = Math.min(Math.max(Number(daysParam) || 7, 1), 90);
   const since = `-${days} days`;
   const q = (sql) => env.DB.prepare(sql).bind(since).all().then((r) => r.results);
-  const [byDay, byProduct, commands] = await Promise.all([
+  const [byDay, byProduct, commands, bySource, sales] = await Promise.all([
     q(`SELECT date(ts) d, SUM(type='view') views, SUM(type='click') clicks, SUM(type='boost') boosts FROM events WHERE ts >= datetime('now', ?1) GROUP BY d ORDER BY d DESC`),
     q(`SELECT e.product_id, p.name, SUM(e.type='view') views, SUM(e.type='click') clicks, SUM(e.type='boost') boosts FROM events e LEFT JOIN products p ON p.id = e.product_id WHERE e.ts >= datetime('now', ?1) AND e.product_id IS NOT NULL GROUP BY e.product_id ORDER BY clicks DESC, boosts DESC`),
     q(`SELECT ts, detail, product_id FROM events WHERE type='command' AND ts >= datetime('now', ?1) ORDER BY ts DESC LIMIT 30`),
+    q(`SELECT COALESCE(source, '—') src, SUM(type='view') views, SUM(type='click') clicks FROM events WHERE type IN ('view','click') AND ts >= datetime('now', ?1) GROUP BY src ORDER BY views DESC LIMIT 15`).catch(() => []),
+    q(`SELECT COALESCE(subid1, '—') src, COUNT(*) n, SUM(status='approved') ok, SUM(status='declined') bad, ROUND(SUM(CASE WHEN status!='declined' THEN payment ELSE 0 END), 2) pay, ROUND(SUM(order_sum)) sum FROM conversions WHERE updated_at >= datetime('now', ?1) GROUP BY src ORDER BY pay DESC`).catch(() => []),
   ]);
   const tot = byDay.reduce((a, r) => ({ views: a.views + r.views, clicks: a.clicks + r.clicks, boosts: a.boosts + r.boosts }), { views: 0, clicks: 0, boosts: 0 });
   const ctr = tot.views ? `${((tot.clicks / tot.views) * 100).toFixed(1)}%` : '—';
@@ -293,6 +306,7 @@ export async function analyticsPage(env, daysParam) {
 <h2>По днях</h2>${table(['День', 'Перегляди', 'Переходи', 'BOOST'], byDay.map((r) => `<tr><td>${r.d}</td><td>${r.views}</td><td>${r.clicks}</td><td>${r.boosts}</td></tr>`))}
 <h2>По товарах</h2>${table(['Товар', 'Перегляди картки', 'Переходи', 'BOOST'], byProduct.map((r) => `<tr><td>${esc(r.name || r.product_id)}</td><td>${r.views}</td><td>${r.clicks}</td><td>${r.boosts}</td></tr>`))}
 <h2>Голосові команди</h2>${table(['Час (UTC)', 'Фраза', 'Результат'], commands.map((r) => { const d = JSON.parse(r.detail || '{}'); return `<tr><td>${r.ts}</td><td>${esc(d.text)}</td><td>${esc(d.status)}${r.product_id ? ` → ${esc(r.product_id)}` : ''}</td></tr>`; }))}
-<p class="muted">Продажі та комісія — у кабінеті партнерської мережі. Постбек підключимо після схвалення програм.</p></main>`;
+<h2>Продажі (постбек Admitad)</h2>${table(['Джерело', 'Замовлень', 'Підтверджено', 'Відхилено', 'Сума замовлень, ₴', 'Комісія, ₴'], sales.map((r) => `<tr><td>${esc(r.src)}</td><td>${r.n}</td><td>${r.ok}</td><td>${r.bad}</td><td>${r.sum ?? '—'}</td><td>${r.pay ?? '—'}</td></tr>`))}
+<h2>Звідки приходять глядачі</h2><p class="muted">Ставте різні посилання в різні акаунти: byp.me/vic?src=tiktok, byp.me/vic?src=youtube. Мітка потрапляє в партнерське посилання як subid1, тож продажі в Admitad теж розкладаються по джерелах.</p>${table(['Джерело', 'Перегляди вітрини', 'Переходи'], bySource.map((r) => `<tr><td>${esc(r.src)}</td><td>${r.views}</td><td>${r.clicks}</td></tr>`))}</main>`;
   return layout('Аналітика | BYP', body, { bodyClass: 'admin-body', foot: false, head: '<meta name="robots" content="noindex">' });
 }
