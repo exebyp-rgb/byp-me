@@ -112,3 +112,10 @@ textarea{min-height:90px}
 .contact label{display:grid;gap:4px;font-size:14px}
 .contact input,.contact textarea{font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:#fff}
 .contact .hp{position:absolute;left:-9999px}
+.kicker{margin:18px 0 4px;font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--accent)}
+.landing h1{margin-top:4px}
+.lead{font-size:18px}
+.why-live{list-style:none;padding:0;display:grid;gap:10px}
+.why-live li{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.partners{margin-top:28px;padding:14px;border:1px dashed var(--line);border-radius:12px;background:var(--card)}
+.partners h2{margin-top:0}
