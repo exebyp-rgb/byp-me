@@ -144,6 +144,64 @@ async function kieBalance(env) {
   } catch (e) { return { ok: false, error: String(e.message || e) }; }
 }
 
+// ---------- automatic moderation (Google Gemini) ----------
+// One cheap vision call per upload. ok -> animated at once; reject -> never shown; unsure or API error -> left for the host.
+const MOD_PROMPT = `You check images uploaded to a free service that animates children's drawings and shows the result on a family-friendly live stream.
+Answer about THIS image:
+- is_drawing: true if it is a photo or scan of a hand-made drawing or painting (crayons, markers, pencils, paints, also on a tablet), typical of a child or an amateur. False for photos of real scenes, people, screenshots, memes, printed pictures or professional art.
+- shows_real_person: true if a real person's face or body (a photo, not a drawing) is visible anywhere, including a child holding the drawing.
+- inappropriate: true for nudity, sexual content, violence or gore, weapons shown aggressively, drugs, hate symbols, obscene words or gestures, or anything unsuitable for children.
+- personal_info: true if readable phone numbers, addresses, full names with surname, school names, emails or social handles are written on it. A first name or a child's signature alone does NOT count.
+- confident: false if the image is too blurry or you are not sure.
+- reason_uk: one short sentence in Ukrainian explaining the decision.`;
+const MOD_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    is_drawing: { type: 'BOOLEAN' }, shows_real_person: { type: 'BOOLEAN' }, inappropriate: { type: 'BOOLEAN' },
+    personal_info: { type: 'BOOLEAN' }, confident: { type: 'BOOLEAN' }, reason_uk: { type: 'STRING' },
+  },
+  required: ['is_drawing', 'shows_real_person', 'inappropriate', 'personal_info', 'confident', 'reason_uk'],
+};
+
+export function moderationVerdict(r) {
+  if (!r) return 'unsure';
+  if (r.inappropriate || r.shows_real_person || r.personal_info) return 'reject';
+  if (!r.is_drawing) return r.confident ? 'reject' : 'unsure';
+  return r.confident ? 'ok' : 'unsure';
+}
+
+async function moderate(env, img) {
+  if (!env.GEMINI_API_KEY) return { verdict: 'unsure', reason: 'автомодерація вимкнена (немає GEMINI_API_KEY)' };
+  const [, mime, data] = img.match(/^data:([^;]+);base64,(.*)$/) || [];
+  try {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${env.GEMINI_MODEL || 'gemini-flash-lite-latest'}:generateContent`, {
+      method: 'POST',
+      headers: { 'x-goog-api-key': env.GEMINI_API_KEY, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: MOD_PROMPT }, { inline_data: { mime_type: mime, data } }] }],
+        generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: MOD_SCHEMA },
+      }),
+    });
+    const b = await r.json().catch(() => ({}));
+    if (b.promptFeedback?.blockReason) return { verdict: 'reject', reason: `Google заблокував зображення (${b.promptFeedback.blockReason})` };
+    if (!r.ok) return { verdict: 'unsure', reason: `помилка Gemini ${r.status}: ${String(b.error?.message || '').slice(0, 120)}` };
+    const res = JSON.parse(b.candidates?.[0]?.content?.parts?.[0]?.text || 'null');
+    return { verdict: moderationVerdict(res), reason: String(res?.reason_uk || '').slice(0, 200), raw: res };
+  } catch (e) {
+    return { verdict: 'unsure', reason: `помилка автомодерації: ${String(e.message || e).slice(0, 120)}` };
+  }
+}
+
+// Auto air: once the current clip has played its turn, the next finished drawing (oldest first) goes on screen by itself.
+// Compare copies (parent_id) are tests and never go on air by themselves. The host can still put any clip on air by hand.
+async function autoAir(env) {
+  const secs = Number(env.MALUNOK_AIR_SECONDS) || 15;
+  const cur = await env.DB.prepare("SELECT shown_at FROM malunok WHERE status = 'done' AND shown_at IS NOT NULL ORDER BY shown_at DESC LIMIT 1").first();
+  if (cur && Date.parse(cur.shown_at.replace(' ', 'T') + 'Z') > Date.now() - secs * 1000) return;
+  await env.DB.prepare(`UPDATE malunok SET shown_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = (
+    SELECT id FROM malunok WHERE status = 'done' AND shown_at IS NULL AND parent_id IS NULL AND done_at >= datetime('now', '-1 day') ORDER BY done_at, id LIMIT 1)`).run();
+}
+
 // ---------- API ----------
 export async function malunokApi(req, env, ctx, path, admin) {
   const url = new URL(req.url);
@@ -162,15 +220,25 @@ export async function malunokApi(req, env, ctx, path, admin) {
     if (recent && !admin) return json({ ok: false, error: 'too_often', minutes: UPLOAD_GAP_MIN }, 429);
     const today = await env.DB.prepare("SELECT COUNT(*) n FROM malunok WHERE created_at >= date('now')").first();
     if (today.n >= cfg(env).maxUploadsPerDay) return json({ ok: false, error: 'full' }, 503);
-    const row = await env.DB.prepare('INSERT INTO malunok (nick, img, ip_hash, mood) VALUES (?, ?, ?, ?) RETURNING id').bind(nick, img, ip, mood).first();
-    const pos = await env.DB.prepare("SELECT COUNT(*) n FROM malunok WHERE status IN ('new', 'generating') AND id <= ?").bind(row.id).first();
+    const mod = await moderate(env, img);
+    const status = mod.verdict === 'reject' ? 'rejected' : 'new';
+    const row = await env.DB.prepare('INSERT INTO malunok (nick, img, ip_hash, mood, status, moderation) VALUES (?, ?, ?, ?, ?, ?) RETURNING id')
+      .bind(nick, img, ip, mood, status, `${mod.verdict}: ${mod.reason}`).first();
     ctx.waitUntil(env.DB.prepare(`DELETE FROM malunok WHERE created_at < datetime('now', '-${KEEP_DAYS} days')`).run().catch(() => {}));
-    return json({ ok: true, position: pos.n });
+    // rejected: tell the parent right away so they can send a better photo; the 10-minute limit does not apply to it
+    if (status === 'rejected') {
+      await env.DB.prepare('UPDATE malunok SET ip_hash = NULL WHERE id = ?').bind(row.id).run();
+      return json({ ok: false, error: 'rejected', reason: mod.reason }, 422);
+    }
+    if (mod.verdict === 'ok') ctx.waitUntil(startGeneration(env, url.origin, row.id, { mood }).catch(() => {}));
+    const pos = await env.DB.prepare("SELECT COUNT(*) n FROM malunok WHERE status IN ('new', 'generating') AND id <= ?").bind(row.id).first();
+    return json({ ok: true, position: pos.n, auto: mod.verdict === 'ok' });
   }
 
   // public: what the on-air screen shows
   if (path === '/api/malunok/screen' && req.method === 'GET') {
     await refreshRunning(env, url.origin).catch(() => {});
+    await autoAir(env).catch(() => {});
     const onair = await env.DB.prepare("SELECT id, nick, video_url, shown_at FROM malunok WHERE status = 'done' AND shown_at IS NOT NULL ORDER BY shown_at DESC, id DESC LIMIT 1").first();
     const { results: working } = await env.DB.prepare("SELECT id, nick FROM malunok WHERE status = 'generating' ORDER BY id LIMIT 6").all();
     return json({ onair, working });
@@ -182,7 +250,7 @@ export async function malunokApi(req, env, ctx, path, admin) {
   if (path === '/api/malunok/queue' && req.method === 'GET') {
     await refreshRunning(env, url.origin).catch(() => {});
     const { results } = await env.DB.prepare(
-      `SELECT id, nick, status, prompt, model, mood, parent_id, video_url, error, credits, created_at, approved_at, done_at, shown_at FROM malunok
+      `SELECT id, nick, status, prompt, model, mood, parent_id, moderation, video_url, error, credits, created_at, approved_at, done_at, shown_at FROM malunok
        WHERE status IN ('new', 'generating') OR created_at >= datetime('now', '-1 day') ORDER BY id DESC LIMIT 120`
     ).all();
     const stats = await env.DB.prepare(
@@ -191,7 +259,7 @@ export async function malunokApi(req, env, ctx, path, admin) {
     const c = cfg(env);
     return json({
       items: results, stats, defaultPrompt: DEFAULT_PROMPT,
-      config: { model: c.model, maxGenerationsPerDay: c.maxGenerationsPerDay, fallback: fallbackModel(env), balance: await kieBalance(env) },
+      config: { model: c.model, maxGenerationsPerDay: c.maxGenerationsPerDay, fallback: fallbackModel(env), autoModeration: !!env.GEMINI_API_KEY, airSeconds: Number(env.MALUNOK_AIR_SECONDS) || 15, balance: await kieBalance(env) },
       models: Object.fromEntries(Object.entries(MODELS).map(([k, m]) => [k, { label: m.label, usd: m.usd }])), retired: RETIRED,
       moods: Object.fromEntries(Object.entries(MOODS).map(([k, m]) => [k, m.label])),
     });
@@ -270,7 +338,7 @@ function formPage() {
     <b>Правила</b>
     <ul>
       <li>Тільки малюнок: без фото дітей, облич, імен і адрес.</li>
-      <li>Ведучий переглядає кожен малюнок перед ефіром. Не все потрапляє в ефір: черга буває довгою.</li>
+      <li>Кожен малюнок автоматично перевіряється перед ефіром: фото людей, неприйнятне чи особисті дані не пропускаємо. Черга буває довгою.</li>
       <li>Результат показуємо лише в ефірі. Стежте за нами, щоб не пропустити свій малюнок.</li>
       <li>Малюнки зберігаємо до ${KEEP_DAYS} днів, потім видаляємо. Детальніше — у <a href="/konfidentsiinist">політиці конфіденційності</a>.</li>
     </ul>

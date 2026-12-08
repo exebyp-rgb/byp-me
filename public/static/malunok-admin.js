@@ -29,7 +29,8 @@
 
   function card(i) {
     const img = `<img src="/malunok/img/${i.id}" alt="" loading="lazy">`;
-    const head = `<div class="ml-meta"><b>${i.nick ? '@' + esc(i.nick) : '<i>без ніка</i>'}</b> <span class="muted">#${i.id} · ${ago(i.created_at)} тому</span><br>${tags(i)}</div>`;
+    const modNote = i.moderation ? `<p class="muted ml-note">🤖 ${esc(i.moderation.replace(/^ok: /, 'пройшов: ').replace(/^reject: /, 'відхилено: ').replace(/^unsure: /, 'не впевнений: '))}</p>` : '';
+    const head = `<div class="ml-meta"><b>${i.nick ? '@' + esc(i.nick) : '<i>без ніка</i>'}</b> <span class="muted">#${i.id} · ${ago(i.created_at)} тому</span><br>${tags(i)}</div>${modNote}`;
     if (i.status === 'new') {
       const p = prompts[i.id] ?? '';
       return `<div class="ml-card" data-id="${i.id}">${img}<div>${head}
@@ -57,8 +58,9 @@
     const section = (title, list, empty) => `<div class="panel"><h2>${title} <span class="muted">${list.length || ''}</span></h2>${list.length ? list.map(card).join('') : `<p class="muted">${empty}</p>`}</div>`;
     app.innerHTML = `
       <div class="kpis"><div><b>${st.uploads || 0}</b><span>надіслали сьогодні</span></div><div><b>${st.generations || 0} / ${c.maxGenerationsPerDay || '—'}</b><span>оживлень сьогодні</span></div><div><b>${Math.round((st.credits || 0) * 0.005 * 100) / 100} $</b><span>витрачено (≈)</span></div>${c.balance?.ok ? `<div><b>${usd(c.balance.credits * 0.005)}</b><span>баланс Kie · ≈ ${Math.floor(c.balance.credits / 9.6)} роликів Grok</span></div>` : `<div><b class="err">—</b><span>баланс Kie недоступний${c.balance?.error === 'no_key' ? ' (ключ не видно)' : ''}</span></div>`}</div>
+      <p class="muted ml-note">${c.autoModeration ? `🤖 Автомодерація увімкнена: схвалені малюнки оживають і виходять в ефір самі (по ${c.airSeconds} с кожен). У «На модерації» лишаються тільки сумнівні.` : '⚠ Автомодерація вимкнена: потрібен GEMINI_API_KEY. Поки що малюнки треба схвалювати вручну.'}</p>
       <p class="muted ml-note">Основна модель: ${esc(data.models?.[c.model]?.label || c.model)}. Якщо вона не впорається — автоматично резервна: ${esc(data.models?.[c.fallback]?.label || c.fallback)}. «🧪 Усі моделі» — тест одного малюнка на обох без ефіру. Екран для OBS: <a href="/malunok/screen?sound=1" target="_blank">/malunok/screen?sound=1</a></p>
-      ${section('🆕 На модерації', fresh, 'Нових малюнків немає. Нагадайте в ефірі: byp.me/malunok')}
+      ${section(c.autoModeration ? '🤔 Сумнівні (вирішіть вручну)' : '🆕 На модерації', fresh, c.autoModeration ? 'Сумнівних немає — усе вирішує автомодерація.' : 'Нових малюнків немає. Нагадайте в ефірі: byp.me/malunok')}
       ${section('⏳ Оживлюються', by('generating'), 'Нічого не генерується.')}
       ${section('✨ Готові', done, 'Поки немає готових.')}
       ${section('Помилки', by('failed'), '—')}
