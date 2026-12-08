@@ -93,6 +93,8 @@ export function privacyPage() {
   <h2>1. Які дані ми збираємо</h2>
   <p>Відвідувачам не потрібно реєструватися чи залишати ім’я, телефон або email. Ми записуємо знеособлену статистику: яку сторінку чи товар переглянули, на яку кнопку «Купити» натиснули, з якого джерела прийшли (наприклад, з ефіру) і час події. IP-адреси й імена в цю статистику не потрапляють.</p>
   <p>Якщо ви пишете нам через форму на сторінці «Про нас», ми отримуємо ваше ім’я, email і текст повідомлення. Їх використовуємо лише для відповіді. Лист доставляє сервіс Resend; на сайті ці дані не зберігаються.</p>
+  <h2>1.1. Малюнки для ефіру (byp.me/malunok)</h2>
+  <p>Якщо ви надсилаєте малюнок через сторінку <a href="/malunok">byp.me/malunok</a>, ми отримуємо фото малюнка й нік, який ви вказали. Мета — оживити малюнок за допомогою штучного інтелекту й показати результат разом із ніком у нашому прямому ефірі TikTok або YouTube; підставою є ваша згода, яку ви підтверджуєте у формі. Для генерації відео фото передається сервісу Kie.ai. Щоб обмежити спам, ми зберігаємо знеособлений хеш IP-адреси (не саму адресу). Малюнки й ніки видаляються автоматично через 30 днів; раніше — на ваш запит за контактами на сторінці <a href="/pro-nas">Про нас</a>. Будь ласка, не надсилайте фото дітей, облич, імен чи інших персональних даних.</p>
   <h2>2. Технічні дані</h2>
   <p>Сайт працює на інфраструктурі Cloudflare. Cloudflare обробляє технічні дані запитів (зокрема IP-адресу) для доставки сторінок, захисту від атак і знеособленої веб-аналітики без cookie.</p>
   <h2>3. Cookie</h2>
@@ -276,7 +278,7 @@ export function loginPage(next) {
 }
 
 export function adminPage(kind) {
-  const nav = `<nav class="adminnav"><a href="/control"${kind === 'control' ? ' class="on"' : ''}>Пульт</a><a href="/catalog"${kind === 'catalog' ? ' class="on"' : ''}>Каталог</a><a href="/analytics">Аналітика</a><a href="/vic" target="_blank">Вітрина ↗</a><a href="/logout">Вийти</a></nav>`;
+  const nav = `<nav class="adminnav"><a href="/control"${kind === 'control' ? ' class="on"' : ''}>Пульт</a><a href="/catalog"${kind === 'catalog' ? ' class="on"' : ''}>Каталог</a><a href="/analytics">Аналітика</a><a href="/malunok/admin">Малюнки</a><a href="/vic" target="_blank">Вітрина ↗</a><a href="/logout">Вийти</a></nav>`;
   return layout(kind === 'control' ? 'Пульт ефіру | BYP' : 'Каталог | BYP', `${nav}<main class="wrap admin" id="app"><p class="muted">Завантаження…</p></main>`, {
     bodyClass: 'admin-body',
     foot: false,
@@ -299,7 +301,7 @@ export async function analyticsPage(env, daysParam) {
   const tot = byDay.reduce((a, r) => ({ views: a.views + r.views, clicks: a.clicks + r.clicks, boosts: a.boosts + r.boosts }), { views: 0, clicks: 0, boosts: 0 });
   const ctr = tot.views ? `${((tot.clicks / tot.views) * 100).toFixed(1)}%` : '—';
   const table = (head, rows) => `<table class="offers"><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr>${rows.join('') || `<tr><td colspan="${head.length}" class="muted">Даних ще немає</td></tr>`}</table>`;
-  const body = `<nav class="adminnav"><a href="/control">Пульт</a><a href="/catalog">Каталог</a><a href="/analytics" class="on">Аналітика</a><a href="/logout">Вийти</a></nav>
+  const body = `<nav class="adminnav"><a href="/control">Пульт</a><a href="/catalog">Каталог</a><a href="/analytics" class="on">Аналітика</a><a href="/malunok/admin">Малюнки</a><a href="/logout">Вийти</a></nav>
 <main class="wrap admin"><h1>Аналітика за ${days} дн.</h1>
 <p><a href="?days=1">1 день</a> · <a href="?days=7">7 днів</a> · <a href="?days=30">30 днів</a></p>
 <div class="kpis"><div><b>${tot.views}</b><span>переглядів</span></div><div><b>${tot.clicks}</b><span>переходів у магазин</span></div><div><b>${ctr}</b><span>CTR вітрини</span></div><div><b>${tot.boosts}</b><span>BOOST</span></div></div>

@@ -131,3 +131,20 @@ textarea{min-height:90px}
 .plat{font-size:11px;font-weight:800;border-radius:4px;padding:2px 5px;color:#fff;background:#64748b}
 .plat.tiktok{background:#111}
 .plat.youtube{background:#dc2626}
+/* malunok: drawing upload, moderation */
+.ml h1{font-size:24px;line-height:1.2}
+.ml-note{font-size:13px;margin:-6px 0 0}
+.ml-drop{display:grid!important;place-items:center;gap:8px;border:2px dashed var(--accent);border-radius:12px;padding:18px;background:#fff;cursor:pointer;text-align:center;font-weight:700;font-size:16px!important}
+.ml-drop input{position:absolute;opacity:0;width:1px;height:1px}
+.ml-drop img{max-width:100%;max-height:300px;border-radius:8px}
+.ml-check{display:flex!important;gap:10px;align-items:flex-start}
+.ml-check input{margin-top:3px;width:20px;height:20px;flex:0 0 auto}
+.ml-done h2{margin-top:0}
+.ml-admin{max-width:980px}
+.ml-card{display:grid;grid-template-columns:140px 1fr;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.ml-card img,.ml-card video{width:140px;height:140px;object-fit:contain;background:#f1f5f9;border-radius:8px}
+.ml-card.onair{background:#fef2f2;border-radius:8px;padding:10px}
+.ml-card.dim{opacity:.6}
+.ml-card p{margin:6px 0}
+.ml-meta{margin-bottom:6px}
+.ml-prompt{width:100%;margin-top:8px;font:inherit;font-size:14px;padding:8px;border:1px solid var(--line);border-radius:8px;box-sizing:border-box}

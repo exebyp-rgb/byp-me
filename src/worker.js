@@ -2,9 +2,10 @@ import { DurableObject } from 'cloudflare:workers';
 import { matchCommand } from './matcher.js';
 import { importFromUrl, slugify } from './importer.js';
 import { prompterHint } from './prompter.js';
+import { malunokApi, malunokPage } from './malunok.js';
 import { layout, esc, productCard, productPage, storefrontPage, landingPage, adminPage, loginPage, analyticsPage, aboutPage, termsPage, privacyPage } from './views.js';
 
-const RESERVED = new Set(['api', 'go', 'live', 'static', 'catalog', 'control', 'analytics', 'login', 'logout', 'favicon.ico', 'robots.txt', 'sitemap.xml', 'pro-nas', 'umovy', 'konfidentsiinist']);
+const RESERVED = new Set(['api', 'go', 'live', 'static', 'catalog', 'control', 'analytics', 'login', 'logout', 'favicon.ico', 'robots.txt', 'sitemap.xml', 'pro-nas', 'umovy', 'konfidentsiinist', 'malunok']);
 const BOT_UA = /bot|crawl|spider|slurp|facebookexternalhit|preview|headless|lighthouse|curl|wget|python|monitor/i;
 
 // ---------- live room: one Durable Object per host, pushes BOOST to every open storefront ----------
@@ -137,6 +138,9 @@ async function api(req, env, ctx, path) {
       headers: { 'content-type': 'application/json', 'set-cookie': `byp_admin=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000` },
     });
   }
+
+  // malunok: public upload + on-air screen, the rest admin only
+  if (path === '/api/malunok' || path.startsWith('/api/malunok/')) return malunokApi(req, env, ctx, path, isAdmin(req, env));
 
   // public: current state for polling fallback
   const pub = path.match(/^\/api\/public\/([a-z0-9-]+)\/state$/);
@@ -373,6 +377,8 @@ export default {
       const target = offer.affiliate_url ? withSubids(offer.affiliate_url, { host: h, src, product: offer.product_id }) : offer.url;
       return new Response(null, { status: 302, headers: { location: target, 'cache-control': 'no-store' } });
     }
+
+    if (seg[0] === 'malunok') return malunokPage(req, env, seg, isAdmin(req, env));
 
     if (path === '/') return html(landingPage(await showItems(env, 'vic').catch(() => [])));
     if (path === '/pro-nas') return html(aboutPage());
