@@ -21,7 +21,7 @@
 
   function card(i) {
     const img = `<img src="/malunok/img/${i.id}" alt="" loading="lazy">`;
-    const head = `<div class="ml-meta"><b>@${esc(i.nick)}</b> <span class="muted">#${i.id} · ${ago(i.created_at)} тому</span></div>`;
+    const head = `<div class="ml-meta"><b>${i.nick ? '@' + esc(i.nick) : '<i>без ніка</i>'}</b> <span class="muted">#${i.id} · ${ago(i.created_at)} тому</span></div>`;
     if (i.status === 'new') {
       const p = prompts[i.id] ?? '';
       return `<div class="ml-card" data-id="${i.id}">${img}<div>${head}

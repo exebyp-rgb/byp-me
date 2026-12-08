@@ -22,7 +22,7 @@
       current = key;
       if (d.onair) {
         video.src = d.onair.video_url;
-        caption.innerHTML = `Малюнок від <b>@${esc(d.onair.nick)}</b>`;
+        caption.innerHTML = d.onair.nick ? `Малюнок від <b>@${esc(d.onair.nick)}</b>` : 'Малюнок від нашого глядача 💛';
         video.hidden = false; caption.hidden = false; idle.hidden = true;
         play();
       } else {
@@ -31,7 +31,7 @@
       }
     }
     working.hidden = !d.working.length;
-    working.innerHTML = d.working.length ? `<div class="wt">✨ Оживлюємо зараз</div>${d.working.map((w) => `<div class="w"><img src="/malunok/img/${w.id}" alt=""><span>@${esc(w.nick)}</span></div>`).join('')}` : '';
+    working.innerHTML = d.working.length ? `<div class="wt">✨ Оживлюємо зараз</div>${d.working.map((w) => `<div class="w"><img src="/malunok/img/${w.id}" alt=""><span>${w.nick ? '@' + esc(w.nick) : 'малюнок глядача'}</span></div>`).join('')}` : '';
   }
   tick();
   setInterval(tick, 3000);

@@ -108,7 +108,6 @@ export async function malunokApi(req, env, ctx, path, admin) {
     if (f.website || Date.now() - Number(f.t || 0) < 2000) return json({ ok: true, position: 1 }); // bot: pretend success
     const nick = cleanNick(f.nick);
     const img = String(f.img || '');
-    if (!nick) return json({ ok: false, error: 'nick' }, 400);
     if (!f.consent) return json({ ok: false, error: 'consent' }, 400);
     if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > MAX_IMG || img.length < 300) return json({ ok: false, error: 'image' }, 400);
     const ip = await ipHash(req, env);
@@ -192,9 +191,9 @@ function formPage() {
       <span id="drop-text">📷 Обрати або сфотографувати малюнок</span>
       <img id="preview" alt="" hidden>
     </label>
-    <label>Ваш нік у TikTok або YouTube<input name="nick" maxlength="40" required placeholder="@nickname" autocomplete="nickname"></label>
-    <p class="muted ml-note">Нік покажемо в ефірі поруч із малюнком. Не вказуйте ім’я дитини.</p>
-    <label class="ml-check"><input type="checkbox" name="consent" required> Я дорослий (18+), малюнок намалювала моя дитина або я, і я погоджуюся на його показ разом із ніком у прямому ефірі.</label>
+    <label>Ваш нік у TikTok або YouTube <span class="muted">(необов’язково)</span><input name="nick" maxlength="40" placeholder="@nickname" autocomplete="nickname"></label>
+    <p class="muted ml-note">Якщо вкажете нік — покажемо його в ефірі, щоб ви впізнали свій малюнок. Без ніка покажемо анонімно. Не вказуйте ім’я дитини.</p>
+    <label class="ml-check"><input type="checkbox" name="consent" required> Я дорослий (18+), малюнок намалювала моя дитина або я, і я погоджуюся на його показ у прямому ефірі (разом із ніком, якщо я його вказав).</label>
     <label class="hp" aria-hidden="true">Сайт<input name="website" tabindex="-1" autocomplete="off"></label>
     <button class="btn big">Надіслати малюнок</button>
     <p id="status" class="muted" role="status"></p>
