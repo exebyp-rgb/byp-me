@@ -9,7 +9,7 @@
   const prompts = {}; // edited prompts survive re-render
   const picks = {};   // chosen model / mood per drawing, same reason
   const usd = (n) => `$${(Math.round(n * 100) / 100).toFixed(2)}`;
-  const tags = (i) => `${i.model && data.models?.[i.model] ? `<span class="ml-tag">${esc(data.models[i.model].label)}</span>` : ''}${i.mood && data.moods?.[i.mood] ? `<span class="ml-tag">${esc(data.moods[i.mood])}</span>` : ''}${i.parent_id ? `<span class="ml-tag">порівняння #${i.parent_id}</span>` : ''}`;
+  const tags = (i) => `${i.model ? `<span class="ml-tag">${esc(data.models?.[i.model]?.label || data.retired?.[i.model] || i.model)}</span>` : ''}${i.mood && data.moods?.[i.mood] ? `<span class="ml-tag">${esc(data.moods[i.mood])}</span>` : ''}${i.parent_id ? `<span class="ml-tag">порівняння #${i.parent_id}</span>` : ''}`;
   const pick = (i) => (picks[i.id] ||= { model: i.model || data.config?.model, mood: i.mood || 'smile' });
   const opts = (i) => { const p = pick(i); return `<div class="ml-opts">
     <select data-pick="model">${Object.entries(data.models || {}).map(([k, m]) => `<option value="${k}"${k === p.model ? ' selected' : ''}>${esc(m.label)} · ~${usd(m.usd)}</option>`).join('')}</select>
@@ -40,7 +40,7 @@
     if (i.status === 'done') {
       const onair = i.shown_at && i.id === data.onairId;
       return `<div class="ml-card ${onair ? 'onair' : ''}" data-id="${i.id}"><button class="ml-play" data-video="${esc(i.video_url)}" title="Дивитися зі звуком"><video src="${esc(i.video_url)}" muted loop playsinline preload="metadata" onmouseenter="this.play()" onmouseleave="this.pause()"></video><span>▶</span></button><div>${head}
-        <p class="muted">${onair ? '🔴 Зараз в ефірі' : i.shown_at ? `Показано ${ago(i.shown_at)} тому` : '✨ Готово, ще не показано'}${i.credits ? ` · ${i.credits} кр. ≈ ${usd(i.credits * 0.005)}` : ''}</p>
+        ${i.error ? `<p class="muted ml-note">↪ ${esc(i.error)}</p>` : ''}<p class="muted">${onair ? '🔴 Зараз в ефірі' : i.shown_at ? `Показано ${ago(i.shown_at)} тому` : '✨ Готово, ще не показано'}${i.credits ? ` · ${i.credits} кр. ≈ ${usd(i.credits * 0.005)}` : ''}</p>
         <div class="row"><button class="btn small" data-act="air">${i.shown_at ? '↻ Ще раз в ефір' : '▶ В ефір'}</button>${onair ? '<button class="btn small gray" data-act="unair">Прибрати з екрана</button>' : ''}</div></div></div>`;
     }
     if (i.status === 'failed') return `<div class="ml-card" data-id="${i.id}">${img}<div>${head}<p class="err">Помилка: ${esc(i.error)}</p>${opts(i)}
@@ -56,9 +56,8 @@
     const st = data.stats || {};
     const section = (title, list, empty) => `<div class="panel"><h2>${title} <span class="muted">${list.length || ''}</span></h2>${list.length ? list.map(card).join('') : `<p class="muted">${empty}</p>`}</div>`;
     app.innerHTML = `
-      ${c.keySet ? '' : '<div class="panel err">KIE_API_KEY не задано: оживлення не працюватиме. <code>npx wrangler secret put KIE_API_KEY</code></div>'}
       <div class="kpis"><div><b>${st.uploads || 0}</b><span>надіслали сьогодні</span></div><div><b>${st.generations || 0} / ${c.maxGenerationsPerDay || '—'}</b><span>оживлень сьогодні</span></div><div><b>${Math.round((st.credits || 0) * 0.005 * 100) / 100} $</b><span>витрачено (≈)</span></div></div>
-      <p class="muted ml-note">Модель за замовчуванням: ${esc(data.models?.[c.model]?.label || c.model)}. «🧪 Усі моделі» — тест одного малюнка на всіх моделях без ефіру. Екран для OBS: <a href="/malunok/screen?sound=1" target="_blank">/malunok/screen?sound=1</a></p>
+      <p class="muted ml-note">Основна модель: ${esc(data.models?.[c.model]?.label || c.model)}. Якщо вона не впорається — автоматично резервна: ${esc(data.models?.[c.fallback]?.label || c.fallback)}. «🧪 Усі моделі» — тест одного малюнка на обох без ефіру. Екран для OBS: <a href="/malunok/screen?sound=1" target="_blank">/malunok/screen?sound=1</a></p>
       ${section('🆕 На модерації', fresh, 'Нових малюнків немає. Нагадайте в ефірі: byp.me/malunok')}
       ${section('⏳ Оживлюються', by('generating'), 'Нічого не генерується.')}
       ${section('✨ Готові', done, 'Поки немає готових.')}

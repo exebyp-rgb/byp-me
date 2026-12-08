@@ -18,13 +18,16 @@ const DEFAULT_PROMPT = promptFor(DEFAULT_MOOD);
 
 // Kie image-to-video models, one adapter each (field names differ per model; see docs.kie.ai/market/...).
 // Only clips up to $0.10 (owner's cap). "usd" = real charge seen on 08.12.2026 (credits x $0.005).
-// Tried and dropped as too expensive: PixVerse V6 540p $0.144, Gemini Omni 1.2 Flash 720p $0.18; Seedance 2.5 Flash, Kling 4.0 Flash cost more still.
+// Tried and dropped: PixVerse V6 540p $0.144, Gemini Omni 1.2 Flash 720p $0.18 (good sound, too expensive), Hailuo 02 $0.06; Seedance 2.5 Flash, Kling 4.0 Flash cost more still.
 export const MODELS = {
   grok15: { label: 'Grok Imagine 1.5 · 480p · 4 с', usd: 0.048, build: (img, p) => ({ model: 'grok-imagine-video-1-5-preview', input: { prompt: p, image_urls: [img], aspect_ratio: 'auto', resolution: '480p', duration: 4, enable_audio: true, nsfw_checker: true } }) },
   seedanceMini: { label: 'Seedance 2.0 Mini · 480p · 4 с', usd: 0.076, build: (img, p) => ({ model: 'bytedance/seedance-2-mini', input: { prompt: p, first_frame_url: img, aspect_ratio: 'adaptive', resolution: '480p', duration: 4, generate_audio: true, nsfw_checker: true } }) },
-  hailuo02: { label: 'Hailuo 02 · 512p · 6 с', usd: 0.06, build: (img, p) => ({ model: 'hailuo/02-image-to-video-standard', input: { prompt: p.slice(0, 1500), image_url: img, resolution: '512P', duration: '6', nsfw_checker: true } }) },
 };
+// labels of models tried in tests and removed, so old results still say what made them
+export const RETIRED = { hailuo02: 'Hailuo 02 · 512p · 6 с', pixverse6: 'PixVerse V6 · 540p', geminiOmni12: 'Gemini Omni 1.2 Flash · 720p', seedance25Flash: 'Seedance 2.5 Flash', kling4Flash: 'Kling 4.0 Flash' };
+// Grok is the main model (best price/quality/sound in the 08.12.2026 test); Seedance 2.0 Mini takes over when Grok fails.
 const defaultModel = (env) => (MODELS[env.MALUNOK_MODEL] ? env.MALUNOK_MODEL : 'grok15');
+const fallbackModel = (env) => (MODELS[env.MALUNOK_FALLBACK] ? env.MALUNOK_FALLBACK : 'seedanceMini');
 const MAX_IMG = 2_000_000;      // data URL chars (~1.5 MB JPEG)
 const UPLOAD_GAP_MIN = 10;      // one drawing per device per N minutes
 const KEEP_DAYS = 30;
@@ -83,19 +86,26 @@ async function startGeneration(env, origin, id, opts = {}) {
     if (!env.KIE_API_KEY) throw new Error('KIE_API_KEY не задано');
     const image = await imageUrlForKie(env, origin, row);
     const data = await kie(env, '/createTask', { method: 'POST', body: JSON.stringify(MODELS[modelKey].build(image, text)) });
-    await env.DB.prepare("UPDATE malunok SET task_id = ?, checked_at = datetime('now') WHERE id = ?").bind(data.taskId, id).run();
-    return { ok: true, task_id: data.taskId };
+    // opts.note: why the reserve model is running (shown under the result)
+    await env.DB.prepare("UPDATE malunok SET task_id = ?, error = ?, checked_at = datetime('now') WHERE id = ?").bind(data.taskId, opts.note || null, id).run();
+    return { ok: true, task_id: data.taskId, model: modelKey };
   } catch (e) {
-    await env.DB.prepare("UPDATE malunok SET status = 'failed', error = ? WHERE id = ?").bind(String(e.message || e).slice(0, 300), id).run();
-    return { ok: false, error: String(e.message || e) };
+    const msg = String(e.message || e).slice(0, 300);
+    const fb = fallbackModel(env);
+    // no reserve for a missing key or an empty balance: the reserve would fail the same way
+    if (!opts.noFallback && modelKey !== fb && !/KIE_API_KEY|kie 40[12]/.test(msg)) {
+      return startGeneration(env, origin, id, { ...opts, model: fb, noFallback: true, note: `${MODELS[modelKey].label} не впорався (${msg.slice(0, 120)}), зроблено резервною моделлю` });
+    }
+    await env.DB.prepare("UPDATE malunok SET status = 'failed', error = ? WHERE id = ?").bind(msg, id).run();
+    return { ok: false, error: msg };
   }
 }
 
 // Workers have no background loop: the screen and the admin page poll, and each poll checks a few running tasks.
-async function refreshRunning(env) {
+async function refreshRunning(env, origin) {
   if (!env.KIE_API_KEY) return;
   const { results } = await env.DB.prepare(
-    "SELECT id, task_id FROM malunok WHERE status = 'generating' AND task_id IS NOT NULL AND (checked_at IS NULL OR checked_at <= datetime('now', '-6 seconds')) ORDER BY id LIMIT 4"
+    "SELECT id, task_id, model, mood, prompt, error FROM malunok WHERE status = 'generating' AND task_id IS NOT NULL AND (checked_at IS NULL OR checked_at <= datetime('now', '-6 seconds')) ORDER BY id LIMIT 4"
   ).all();
   await Promise.all(results.map(async (r) => {
     await env.DB.prepare("UPDATE malunok SET checked_at = datetime('now') WHERE id = ?").bind(r.id).run();
@@ -108,7 +118,14 @@ async function refreshRunning(env) {
       if (urls[0]) await env.DB.prepare("UPDATE malunok SET status = 'done', video_url = ?, credits = ?, done_at = datetime('now') WHERE id = ?").bind(urls[0], Number(d.creditsConsumed) || null, r.id).run();
       else await env.DB.prepare("UPDATE malunok SET status = 'failed', error = 'no result url' WHERE id = ?").bind(r.id).run();
     } else if (d.state === 'fail') {
-      await env.DB.prepare("UPDATE malunok SET status = 'failed', error = ? WHERE id = ?").bind(String(d.failMsg || d.failCode || 'fail').slice(0, 300), r.id).run();
+      const msg = String(d.failMsg || d.failCode || 'fail').slice(0, 300);
+      const fb = fallbackModel(env);
+      // main model failed after starting (moderation, timeout...): one retry on the reserve model
+      if (r.model !== fb && !r.error && MODELS[r.model]) {
+        await startGeneration(env, origin, r.id, { model: fb, mood: r.mood, prompt: r.prompt, noFallback: true, note: `${MODELS[r.model].label} не впорався (${msg.slice(0, 120)}), зроблено резервною моделлю` });
+      } else {
+        await env.DB.prepare("UPDATE malunok SET status = 'failed', error = ? WHERE id = ?").bind(msg, r.id).run();
+      }
     }
   }));
 }
@@ -139,7 +156,7 @@ export async function malunokApi(req, env, ctx, path, admin) {
 
   // public: what the on-air screen shows
   if (path === '/api/malunok/screen' && req.method === 'GET') {
-    await refreshRunning(env).catch(() => {});
+    await refreshRunning(env, url.origin).catch(() => {});
     const onair = await env.DB.prepare("SELECT id, nick, video_url, shown_at FROM malunok WHERE status = 'done' AND shown_at IS NOT NULL ORDER BY shown_at DESC, id DESC LIMIT 1").first();
     const { results: working } = await env.DB.prepare("SELECT id, nick FROM malunok WHERE status = 'generating' ORDER BY id LIMIT 6").all();
     return json({ onair, working });
@@ -149,7 +166,7 @@ export async function malunokApi(req, env, ctx, path, admin) {
   if (!admin) return json({ error: 'unauthorized' }, 401);
 
   if (path === '/api/malunok/queue' && req.method === 'GET') {
-    await refreshRunning(env).catch(() => {});
+    await refreshRunning(env, url.origin).catch(() => {});
     const { results } = await env.DB.prepare(
       `SELECT id, nick, status, prompt, model, mood, parent_id, video_url, error, credits, created_at, approved_at, done_at, shown_at FROM malunok
        WHERE status IN ('new', 'generating') OR created_at >= datetime('now', '-1 day') ORDER BY id DESC LIMIT 120`
@@ -160,8 +177,8 @@ export async function malunokApi(req, env, ctx, path, admin) {
     const c = cfg(env);
     return json({
       items: results, stats, defaultPrompt: DEFAULT_PROMPT,
-      config: { model: c.model, maxGenerationsPerDay: c.maxGenerationsPerDay, keySet: !!String(env.KIE_API_KEY || '').trim(), keyInfo: { type: typeof env.KIE_API_KEY, length: String(env.KIE_API_KEY || '').length, build: env.BUILD || null } },
-      models: Object.fromEntries(Object.entries(MODELS).map(([k, m]) => [k, { label: m.label, usd: m.usd }])),
+      config: { model: c.model, maxGenerationsPerDay: c.maxGenerationsPerDay, fallback: fallbackModel(env) },
+      models: Object.fromEntries(Object.entries(MODELS).map(([k, m]) => [k, { label: m.label, usd: m.usd }])), retired: RETIRED,
       moods: Object.fromEntries(Object.entries(MOODS).map(([k, m]) => [k, m.label])),
     });
   }
