@@ -89,7 +89,7 @@ async function getHost(env, slug) {
 async function offersFor(env, ids) {
   if (!ids.length) return {};
   const { results } = await env.DB.prepare(
-    `SELECT * FROM offers WHERE product_id IN (${ids.map(() => '?').join(',')}) ORDER BY in_stock DESC, price IS NULL, price ASC`
+    `SELECT * FROM offers WHERE product_id IN (${ids.map(() => '?').join(',')}) ORDER BY in_stock DESC, affiliate_url IS NULL, price IS NULL, price ASC`
   ).bind(...ids).all();
   const map = {};
   for (const o of results) (map[o.product_id] ||= []).push(o);
