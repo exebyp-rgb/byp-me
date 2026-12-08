@@ -174,8 +174,19 @@ export function moderationVerdict(r) {
 async function moderate(env, img) {
   if (!env.GEMINI_API_KEY) return { verdict: 'unsure', reason: 'автомодерація вимкнена (немає GEMINI_API_KEY)' };
   const [, mime, data] = img.match(/^data:([^;]+);base64,(.*)$/) || [];
+  // busy (429/5xx) -> the next model in the list; the rest of the errors stop at once
+  const models = [env.GEMINI_MODEL || 'gemini-flash-lite-latest', 'gemini-flash-latest'];
+  let last = null;
+  for (const model of models) {
+    last = await moderateWith(env, model, mime, data);
+    if (!last.busy) return last;
+  }
+  return last;
+}
+
+async function moderateWith(env, model, mime, data) {
   try {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${env.GEMINI_MODEL || 'gemini-flash-lite-latest'}:generateContent`, {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST',
       headers: { 'x-goog-api-key': env.GEMINI_API_KEY, 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -185,11 +196,11 @@ async function moderate(env, img) {
     });
     const b = await r.json().catch(() => ({}));
     if (b.promptFeedback?.blockReason) return { verdict: 'reject', reason: `Google заблокував зображення (${b.promptFeedback.blockReason})` };
-    if (!r.ok) return { verdict: 'unsure', reason: `помилка Gemini ${r.status}: ${String(b.error?.message || '').slice(0, 120)}` };
+    if (!r.ok) return { verdict: 'unsure', busy: r.status === 429 || r.status >= 500, reason: `помилка Gemini ${r.status}: ${String(b.error?.message || '').slice(0, 120)}` };
     const res = JSON.parse(b.candidates?.[0]?.content?.parts?.[0]?.text || 'null');
     return { verdict: moderationVerdict(res), reason: String(res?.reason_uk || '').slice(0, 200), raw: res };
   } catch (e) {
-    return { verdict: 'unsure', reason: `помилка автомодерації: ${String(e.message || e).slice(0, 120)}` };
+    return { verdict: 'unsure', busy: true, reason: `помилка автомодерації: ${String(e.message || e).slice(0, 120)}` };
   }
 }
 
@@ -198,7 +209,7 @@ async function moderate(env, img) {
 async function healMissingKeys(env, origin) {
   if (env.GEMINI_API_KEY) {
     const { results } = await env.DB.prepare(
-      "SELECT id, img, mood FROM malunok WHERE status = 'new' AND moderation LIKE 'unsure: автомодерація вимкнена%' AND created_at >= datetime('now', '-1 day') ORDER BY id LIMIT 2"
+      "SELECT id, img, mood FROM malunok WHERE status = 'new' AND moderation LIKE 'unsure:%' AND (instr(moderation, 'GEMINI_API_KEY') > 0 OR instr(moderation, 'Gemini 429') > 0 OR instr(moderation, 'Gemini 5') > 0) AND created_at >= datetime('now', '-1 day') ORDER BY id LIMIT 2"
     ).all();
     for (const r of results) {
       const mod = await moderate(env, r.img);
