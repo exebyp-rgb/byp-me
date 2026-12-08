@@ -38,19 +38,19 @@
       dropText.textContent = 'Змінити фото';
       s.textContent = '';
     } catch {
-      s.textContent = 'Не вдалося відкрити фото. Спробуйте інший файл (JPG або PNG).';
+      s.textContent = 'Не вдалося відкрити фото, спробуйте інше.';
     }
   };
 
   const errors = {
-    consent: 'Підтвердіть згоду на показ в ефірі.',
-    image: 'Фото не підійшло. Спробуйте інше фото малюнка.',
+    consent: 'Поставте галочку згоди.',
+    image: 'Фото не підійшло, спробуйте інше.',
     full: 'На сьогодні черга заповнена. Спробуйте завтра!',
   };
 
   f.onsubmit = async (e) => {
     e.preventDefault();
-    if (!dataUrl) { s.textContent = 'Спочатку оберіть фото малюнка.'; return; }
+    if (!dataUrl) { s.textContent = 'Спочатку додайте малюнок.'; return; }
     const d = Object.fromEntries(new FormData(f));
     const btn = f.querySelector('button');
     btn.disabled = true;
@@ -63,14 +63,13 @@
       });
       const b = await r.json().catch(() => ({}));
       if (r.ok && b.ok) {
-        f.innerHTML = `<div class="panel ml-done"><h2>Дякуємо! Малюнок у черзі 🎉</h2>
-          <p>Ваш номер у черзі: <b>${b.position}</b>. ${b.auto ? 'Малюнок пройшов перевірку й уже оживає — покажемо його в прямому ефірі.' : 'Малюнок покажемо в прямому ефірі після перевірки.'}</p>
-          <p>Підпишіться, щоб не пропустити свій малюнок.</p>
-          <a class="btn ghost" href="/malunok">Надіслати ще один</a></div>`;
+        f.innerHTML = `<div class="panel ml-done"><h2>Готово! 🎉</h2>
+          <p>Ви №<b>${b.position}</b> у черзі. ${b.auto ? 'Вже оживляємо — дивіться ефір!' : 'Покажемо в ефірі.'}</p>
+          <a class="btn ghost" href="/malunok">Ще малюнок</a></div>`;
         return;
       }
-      if (b.error === 'rejected') { s.textContent = `Цей малюнок не підходить: ${b.reason || 'спробуйте інше фото'}. Надішліть фото саме малюнка — без людей і особистих даних.`; btn.disabled = false; return; }
-      s.textContent = b.error === 'too_often' ? `Один малюнок раз на ${b.minutes} хвилин. Спробуйте трохи пізніше.` : (errors[b.error] || 'Не вдалося надіслати. Спробуйте ще раз.');
+      if (b.error === 'rejected') { s.textContent = `Не підходить: ${b.reason || 'потрібен саме малюнок'}`; btn.disabled = false; return; }
+      s.textContent = b.error === 'too_often' ? `Наступний малюнок — за ${b.minutes} хв.` : (errors[b.error] || 'Не вдалося надіслати. Спробуйте ще раз.');
     } catch {
       s.textContent = 'Немає з’єднання. Спробуйте ще раз.';
     }

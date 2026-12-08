@@ -359,33 +359,24 @@ export async function malunokPage(req, env, seg, admin) {
 function formPage() {
   const body = `<header class="top"><a href="/" class="logo">BYP</a><span class="host">Малюнок оживає в ефірі</span></header>
 <main class="wrap narrow ml">
-  <h1>Оживимо малюнок вашої дитини — прямо в ефірі</h1>
-  <p>Сфотографуйте дитячий малюнок, оберіть настрій — і ми оживимо його за допомогою штучного інтелекту та покажемо в прямому ефірі TikTok або YouTube. Безкоштовно. Кожного разу результат неочікуваний: дитина побачить, як її герої рухаються, і точно посміхнеться.</p>
+  <h1>Оживимо малюнок дитини в ефірі</h1>
+  <p>Сфотографуйте малюнок — ШІ його оживить, а ми покажемо в ефірі TikTok/YouTube. Безкоштовно.</p>
   <form id="ml" class="contact">
     <label class="ml-drop" id="drop">
       <input type="file" name="file" accept="image/*">
-      <span id="drop-text">📷 Обрати або сфотографувати малюнок</span>
+      <span id="drop-text">📷 Додати малюнок</span>
       <img id="preview" alt="" hidden>
     </label>
-    <label>Ваш нік у TikTok або YouTube <span class="muted">(необов’язково)</span><input name="nick" maxlength="40" placeholder="@nickname" autocomplete="nickname"></label>
-    <p class="muted ml-note">Якщо вкажете нік — покажемо його в ефірі, щоб ви впізнали свій малюнок. Без ніка покажемо анонімно. Не вказуйте ім’я дитини.</p>
-    <fieldset class="ml-moods"><legend>Яким має вийти мультик?</legend>
+    <label>Ваш нік <span class="muted">(необов’язково — щоб впізнали в ефірі)</span><input name="nick" maxlength="40" placeholder="@nickname" autocomplete="nickname"></label>
+    <fieldset class="ml-moods"><legend>Настрій мультика</legend>
       ${Object.entries(MOODS).map(([k, m]) => `<label><input type="radio" name="mood" value="${k}"${k === DEFAULT_MOOD ? ' checked' : ''}><span>${esc(m.label)}</span></label>`).join('')}
     </fieldset>
-    <label class="ml-check"><input type="checkbox" name="consent" required> Я дорослий (18+), малюнок намалювала моя дитина або я, і я погоджуюся на його показ у прямому ефірі (разом із ніком, якщо я його вказав).</label>
+    <label class="ml-check"><input type="checkbox" name="consent" required> Мені 18+, згоден на показ в ефірі</label>
     <label class="hp" aria-hidden="true">Сайт<input name="website" tabindex="-1" autocomplete="off"></label>
-    <button class="btn big">Надіслати малюнок</button>
+    <button class="btn big">Оживити 🎨</button>
     <p id="status" class="muted" role="status"></p>
   </form>
-  <div class="panel">
-    <b>Правила</b>
-    <ul>
-      <li>Тільки малюнок: без фото дітей, облич, імен і адрес.</li>
-      <li>Кожен малюнок автоматично перевіряється перед ефіром: фото людей, неприйнятне чи особисті дані не пропускаємо. Черга буває довгою.</li>
-      <li>Результат показуємо лише в ефірі. Стежте за нами, щоб не пропустити свій малюнок.</li>
-      <li>Малюнки зберігаємо до ${KEEP_DAYS} днів, потім видаляємо. Детальніше — у <a href="/konfidentsiinist">політиці конфіденційності</a>.</li>
-    </ul>
-  </div>
+  <p class="muted ml-note">Тільки малюнки, без фото людей. Зберігаємо ${KEEP_DAYS} днів · <a href="/konfidentsiinist">конфіденційність</a></p>
 </main>`;
   return layout('Оживимо малюнок дитини в ефірі | BYP', body, {
     desc: 'Надішліть дитячий малюнок — оживимо його за допомогою ШІ й покажемо в прямому ефірі. Безкоштовно.',
