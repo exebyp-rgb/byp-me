@@ -56,7 +56,7 @@
     const st = data.stats || {};
     const section = (title, list, empty) => `<div class="panel"><h2>${title} <span class="muted">${list.length || ''}</span></h2>${list.length ? list.map(card).join('') : `<p class="muted">${empty}</p>`}</div>`;
     app.innerHTML = `
-      <div class="kpis"><div><b>${st.uploads || 0}</b><span>надіслали сьогодні</span></div><div><b>${st.generations || 0} / ${c.maxGenerationsPerDay || '—'}</b><span>оживлень сьогодні</span></div><div><b>${Math.round((st.credits || 0) * 0.005 * 100) / 100} $</b><span>витрачено (≈)</span></div></div>
+      <div class="kpis"><div><b>${st.uploads || 0}</b><span>надіслали сьогодні</span></div><div><b>${st.generations || 0} / ${c.maxGenerationsPerDay || '—'}</b><span>оживлень сьогодні</span></div><div><b>${Math.round((st.credits || 0) * 0.005 * 100) / 100} $</b><span>витрачено (≈)</span></div>${c.balance?.ok ? `<div><b>${usd(c.balance.credits * 0.005)}</b><span>баланс Kie · ≈ ${Math.floor(c.balance.credits / 9.6)} роликів Grok</span></div>` : `<div><b class="err">—</b><span>баланс Kie недоступний${c.balance?.error === 'no_key' ? ' (ключ не видно)' : ''}</span></div>`}</div>
       <p class="muted ml-note">Основна модель: ${esc(data.models?.[c.model]?.label || c.model)}. Якщо вона не впорається — автоматично резервна: ${esc(data.models?.[c.fallback]?.label || c.fallback)}. «🧪 Усі моделі» — тест одного малюнка на обох без ефіру. Екран для OBS: <a href="/malunok/screen?sound=1" target="_blank">/malunok/screen?sound=1</a></p>
       ${section('🆕 На модерації', fresh, 'Нових малюнків немає. Нагадайте в ефірі: byp.me/malunok')}
       ${section('⏳ Оживлюються', by('generating'), 'Нічого не генерується.')}
@@ -106,7 +106,7 @@
     const newIds = data.items.filter((i) => i.status === 'new').map((i) => i.id);
     if (knownNew && newIds.some((id) => !knownNew.has(id))) beep();
     knownNew = new Set(newIds);
-    const sig = JSON.stringify([data.items, data.stats, data.config?.keySet]);
+    const sig = JSON.stringify([data.items, data.stats, data.config?.balance]);
     if (sig === lastSig) return; // nothing new: keep the page as is, no flicker
     lastSig = sig;
     render();

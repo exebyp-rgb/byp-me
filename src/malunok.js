@@ -130,6 +130,20 @@ async function refreshRunning(env, origin) {
   }));
 }
 
+// Kie balance for the admin page (free call; also proves the key works). Cached per isolate for a minute.
+let balanceCache = { at: 0, value: null };
+async function kieBalance(env) {
+  if (!env.KIE_API_KEY) return { ok: false, error: 'no_key' };
+  if (Date.now() - balanceCache.at < 60_000 && balanceCache.value) return balanceCache.value;
+  try {
+    const r = await fetch('https://api.kie.ai/api/v1/chat/credit', { headers: { authorization: `Bearer ${env.KIE_API_KEY}` } });
+    const b = await r.json().catch(() => ({}));
+    const value = b.code === 200 ? { ok: true, credits: Number(b.data) } : { ok: false, error: `${b.code || r.status} ${b.msg || ''}`.trim() };
+    balanceCache = { at: Date.now(), value };
+    return value;
+  } catch (e) { return { ok: false, error: String(e.message || e) }; }
+}
+
 // ---------- API ----------
 export async function malunokApi(req, env, ctx, path, admin) {
   const url = new URL(req.url);
@@ -177,7 +191,7 @@ export async function malunokApi(req, env, ctx, path, admin) {
     const c = cfg(env);
     return json({
       items: results, stats, defaultPrompt: DEFAULT_PROMPT,
-      config: { model: c.model, maxGenerationsPerDay: c.maxGenerationsPerDay, fallback: fallbackModel(env) },
+      config: { model: c.model, maxGenerationsPerDay: c.maxGenerationsPerDay, fallback: fallbackModel(env), balance: await kieBalance(env) },
       models: Object.fromEntries(Object.entries(MODELS).map(([k, m]) => [k, { label: m.label, usd: m.usd }])), retired: RETIRED,
       moods: Object.fromEntries(Object.entries(MOODS).map(([k, m]) => [k, m.label])),
     });
