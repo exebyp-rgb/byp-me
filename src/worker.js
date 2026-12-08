@@ -39,7 +39,9 @@ function cookie(req, name) {
   const m = (req.headers.get('cookie') || '').match(new RegExp(`(?:^|; )${name}=([^;]+)`));
   return m ? decodeURIComponent(m[1]) : null;
 }
+// Host pages are open without a login (owner's choice, 08.12.2026). Set the worker var REQUIRE_LOGIN=1 to bring the token login back.
 function isAdmin(req, env) {
+  if (env.REQUIRE_LOGIN !== '1') return true;
   const t = cookie(req, 'byp_admin') || (req.headers.get('authorization') || '').replace(/^Bearer /, '');
   return !!env.ADMIN_TOKEN && !!t && timingSafeEqual(t, env.ADMIN_TOKEN);
 }
@@ -384,6 +386,7 @@ export default {
     if (path === '/pro-nas') return html(aboutPage());
     if (path === '/umovy') return html(termsPage());
     if (path === '/konfidentsiinist') return html(privacyPage());
+    if (path === '/login' && env.REQUIRE_LOGIN !== '1') return Response.redirect(`${url.origin}${url.searchParams.get('next') || '/control'}`, 302);
     if (path === '/login') return html(loginPage(url.searchParams.get('next') || '/control'));
     if (path === '/logout') return new Response(null, { status: 302, headers: { location: '/', 'set-cookie': 'byp_admin=; Path=/; Max-Age=0' } });
 
