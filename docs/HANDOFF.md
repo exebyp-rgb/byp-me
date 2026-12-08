@@ -73,9 +73,11 @@ npx wrangler deploy                      # обязательно: без нег
 - **Выкладка только через `npx wrangler deploy` в воркер `byp`.** Не подключайте репозиторий к Cloudflare Git builds: 08.12.2026 такой воркер `byp-me` перехватывал byp.me без ключей, его удалили. Кто сейчас отвечает на byp.me и какие ключи он видит — https://byp.me/api/malunok/diag.
 - **Личный Gmail не писать** в публичный репозиторий.
 
-## Заявки Admitad (07.12.2026)
+## Заявки Admitad (проверено 08.12.2026)
 
-- **На модерации:** ALLPOWERS, Foxtrot, Storgom, Mirson, Daddy Store, Kvshop, Samsung, EXIST, АТЛ, Rooler.
+- **Подключена:** ALLPOWERS UA (5%, оплата через 38 дней).
+- **На модерации, осталось около 4 дней:** Kvshop (2.33%), Samsung (1.75%), Mirson (10%), Storgom (3.62–4.10%), Rooler (5%), АТЛ (6%).
+- **Отказ после модерации:** Foxtrot и Daddy Store — без указания причины; EXIST — «нецільова аудиторія».
 - **Отказ по типу трафика:** Telemart, Citrus.
 - **Недоступны для площадки:** Decathlon, iCases.
 
