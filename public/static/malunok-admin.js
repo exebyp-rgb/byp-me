@@ -6,6 +6,13 @@
   let data = { items: [] };
   let knownNew = null;
   const prompts = {}; // edited prompts survive re-render
+  const picks = {};   // chosen model / mood per drawing, same reason
+  const usd = (n) => `$${(Math.round(n * 100) / 100).toFixed(2)}`;
+  const tags = (i) => `${i.model && data.models?.[i.model] ? `<span class="ml-tag">${esc(data.models[i.model].label)}</span>` : ''}${i.mood && data.moods?.[i.mood] ? `<span class="ml-tag">${esc(data.moods[i.mood])}</span>` : ''}${i.parent_id ? `<span class="ml-tag">порівняння #${i.parent_id}</span>` : ''}`;
+  const pick = (i) => (picks[i.id] ||= { model: i.model || data.config?.model, mood: i.mood || 'smile' });
+  const opts = (i) => { const p = pick(i); return `<div class="ml-opts">
+    <select data-pick="model">${Object.entries(data.models || {}).map(([k, m]) => `<option value="${k}"${k === p.model ? ' selected' : ''}>${esc(m.label)} · ~${usd(m.usd)}</option>`).join('')}</select>
+    <select data-pick="mood">${Object.entries(data.moods || {}).map(([k, l]) => `<option value="${k}"${k === p.mood ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`; };
   const open = new Set();
 
   const beep = () => { try { const a = new AudioContext(), o = a.createOscillator(); o.frequency.value = 880; o.connect(a.destination); o.start(); o.stop(a.currentTime + 0.15); } catch {} };
@@ -21,23 +28,23 @@
 
   function card(i) {
     const img = `<img src="/malunok/img/${i.id}" alt="" loading="lazy">`;
-    const head = `<div class="ml-meta"><b>${i.nick ? '@' + esc(i.nick) : '<i>без ніка</i>'}</b> <span class="muted">#${i.id} · ${ago(i.created_at)} тому</span></div>`;
+    const head = `<div class="ml-meta"><b>${i.nick ? '@' + esc(i.nick) : '<i>без ніка</i>'}</b> <span class="muted">#${i.id} · ${ago(i.created_at)} тому</span><br>${tags(i)}</div>`;
     if (i.status === 'new') {
       const p = prompts[i.id] ?? '';
       return `<div class="ml-card" data-id="${i.id}">${img}<div>${head}
-        <div class="row"><button class="btn small" data-act="approve">✅ Оживити</button><button class="btn small red" data-act="reject">✕ Відхилити</button><button class="btn small ghost" data-act="prompt">Промпт</button></div>
+        ${opts(i)}<div class="row"><button class="btn small" data-act="approve">✅ Оживити</button><button class="btn small gray" data-act="compare">🧪 Усі моделі</button><button class="btn small red" data-act="reject">✕ Відхилити</button><button class="btn small ghost" data-act="prompt">Промпт</button></div>
         <textarea class="ml-prompt" rows="4" placeholder="Свій промпт (порожньо = стандартний)" ${open.has(i.id) ? '' : 'hidden'}>${esc(p)}</textarea></div></div>`;
     }
     if (i.status === 'generating') return `<div class="ml-card" data-id="${i.id}">${img}<div>${head}<p>⏳ Оживлюємо… ${ago(i.approved_at)}</p></div></div>`;
     if (i.status === 'done') {
       const onair = i.shown_at && i.id === data.onairId;
       return `<div class="ml-card ${onair ? 'onair' : ''}" data-id="${i.id}"><video src="${esc(i.video_url)}" muted loop playsinline preload="metadata" onmouseenter="this.play()" onmouseleave="this.pause()"></video><div>${head}
-        <p class="muted">${onair ? '🔴 Зараз в ефірі' : i.shown_at ? `Показано ${ago(i.shown_at)} тому` : '✨ Готово, ще не показано'}${i.credits ? ` · ${i.credits} кр.` : ''}</p>
+        <p class="muted">${onair ? '🔴 Зараз в ефірі' : i.shown_at ? `Показано ${ago(i.shown_at)} тому` : '✨ Готово, ще не показано'}${i.credits ? ` · ${i.credits} кр. ≈ ${usd(i.credits * 0.005)}` : ''}</p>
         <div class="row"><button class="btn small" data-act="air">${i.shown_at ? '↻ Ще раз в ефір' : '▶ В ефір'}</button>${onair ? '<button class="btn small gray" data-act="unair">Прибрати з екрана</button>' : ''}</div></div></div>`;
     }
-    if (i.status === 'failed') return `<div class="ml-card" data-id="${i.id}">${img}<div>${head}<p class="err">Помилка: ${esc(i.error)}</p>
+    if (i.status === 'failed') return `<div class="ml-card" data-id="${i.id}">${img}<div>${head}<p class="err">Помилка: ${esc(i.error)}</p>${opts(i)}
       <div class="row"><button class="btn small" data-act="approve">↻ Ще раз</button><button class="btn small ghost" data-act="delete">Видалити</button></div></div></div>`;
-    return `<div class="ml-card dim" data-id="${i.id}">${img}<div>${head}<p class="muted">Відхилено</p><div class="row"><button class="btn small ghost" data-act="approve">Все ж оживити</button><button class="btn small ghost" data-act="delete">Видалити</button></div></div></div>`;
+    return `<div class="ml-card dim" data-id="${i.id}">${img}<div>${head}<p class="muted">Відхилено</p>${opts(i)}<div class="row"><button class="btn small ghost" data-act="approve">Все ж оживити</button><button class="btn small ghost" data-act="delete">Видалити</button></div></div></div>`;
   }
 
   function render() {
@@ -50,7 +57,7 @@
     app.innerHTML = `
       ${c.keySet ? '' : '<div class="panel err">KIE_API_KEY не задано: оживлення не працюватиме. <code>npx wrangler secret put KIE_API_KEY</code></div>'}
       <div class="kpis"><div><b>${st.uploads || 0}</b><span>надіслали сьогодні</span></div><div><b>${st.generations || 0} / ${c.maxGenerationsPerDay || '—'}</b><span>оживлень сьогодні</span></div><div><b>${Math.round((st.credits || 0) * 0.005 * 100) / 100} $</b><span>витрачено (≈)</span></div></div>
-      <p class="muted ml-note">${esc(c.model)} · ${esc(c.resolution)} · ${c.duration} с. Екран для OBS: <a href="/malunok/screen?sound=1" target="_blank">/malunok/screen?sound=1</a></p>
+      <p class="muted ml-note">Модель за замовчуванням: ${esc(data.models?.[c.model]?.label || c.model)}. «🧪 Усі моделі» — тест одного малюнка на всіх моделях без ефіру. Екран для OBS: <a href="/malunok/screen?sound=1" target="_blank">/malunok/screen?sound=1</a></p>
       ${section('🆕 На модерації', fresh, 'Нових малюнків немає. Нагадайте в ефірі: byp.me/malunok')}
       ${section('⏳ Оживлюються', by('generating'), 'Нічого не генерується.')}
       ${section('✨ Готові', done, 'Поки немає готових.')}
@@ -59,6 +66,7 @@
       <details class="panel"><summary>Стандартний промпт</summary><p class="muted ml-note">${esc(data.defaultPrompt)}</p></details>`;
   }
 
+  app.addEventListener('change', (e) => { const el = e.target.closest('[data-id]'); if (e.target.dataset.pick && el) { const id = Number(el.dataset.id); picks[id] = { ...pick({ id }), [e.target.dataset.pick]: e.target.value }; } });
   app.addEventListener('input', (e) => { const el = e.target.closest('[data-id]'); if (e.target.classList.contains('ml-prompt') && el) prompts[el.dataset.id] = e.target.value; });
   app.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-act]');
@@ -67,12 +75,17 @@
     const a = b.dataset.act;
     if (a === 'prompt') { open.has(id) ? open.delete(id) : open.add(id); render(); return; }
     if (a === 'delete' && !confirm('Видалити малюнок назавжди?')) return;
-    act(id, a, a === 'approve' ? { prompt: prompts[id] || '' } : {});
+    if (a === 'compare') {
+      const total = Object.values(data.models).reduce((s, m) => s + m.usd, 0);
+      if (!confirm(`Оживити цей малюнок усіма моделями (${Object.keys(data.models).length} шт., ≈ ${usd(total)})? Результати з'являться в «Готові».`)) return;
+    }
+    const p = picks[id] || {};
+    act(id, a, ['approve', 'compare'].includes(a) ? { prompt: prompts[id] || '', model: p.model, mood: p.mood } : {});
   });
 
   async function load() {
     // don't rebuild the page while the host is typing a prompt
-    if (document.activeElement?.classList?.contains('ml-prompt')) return;
+    if (document.activeElement?.classList?.contains('ml-prompt') || document.activeElement?.tagName === 'SELECT') return;
     const r = await fetch('/api/malunok/queue');
     if (r.status === 401) { location.href = '/login?next=/malunok/admin'; return; }
     data = await r.json();

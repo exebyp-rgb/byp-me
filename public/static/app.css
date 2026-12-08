@@ -148,3 +148,13 @@ textarea{min-height:90px}
 .ml-card p{margin:6px 0}
 .ml-meta{margin-bottom:6px}
 .ml-prompt{width:100%;margin-top:8px;font:inherit;font-size:14px;padding:8px;border:1px solid var(--line);border-radius:8px;box-sizing:border-box}
+.ml-moods{border:0;padding:0;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ml-moods legend{font-size:14px;margin-bottom:6px;padding:0}
+.ml-moods label{display:block!important}
+.ml-moods input{position:absolute;opacity:0}
+.ml-moods span{display:block;text-align:center;padding:10px 6px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font-size:15px}
+.ml-moods input:checked+span{border:2px solid var(--accent);background:#f0fdf4;font-weight:700}
+.ml-moods input:focus-visible+span{outline:2px solid var(--ink)}
+.ml-opts{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.ml-opts select{font:inherit;font-size:14px;padding:5px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.ml-tag{display:inline-block;font-size:12px;background:#f1f5f9;border-radius:6px;padding:1px 6px;margin-right:4px}

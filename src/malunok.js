@@ -4,15 +4,36 @@
 import { layout, esc } from './views.js';
 
 const KIE = 'https://api.kie.ai/api/v1/jobs';
-const DEFAULT_PROMPT = "Bring this child's drawing to life. Keep the exact hand-drawn look: the same lines, crayon or marker texture, colors, paper and proportions. Do not make it realistic or 3D, do not add new characters. The characters move playfully and naturally: blinking, smiling, waving, small bounces; gentle motion in the background. Static camera. Cheerful, kid-friendly.";
+// The style lock goes into every prompt; the mood says what kind of animation the parent asked for.
+const STYLE = "Bring this child's drawing to life. Keep the exact hand-drawn look: the same lines, crayon or marker texture, colors, paper and proportions. Do not make it realistic or 3D, do not add text. Static camera, kid-friendly.";
+export const MOODS = {
+  smile: { label: '😊 Нехай посміхнеться', prompt: 'Joyful and warm: the characters smile, wave, blink and bounce happily; sunny, cheerful mood.' },
+  funny: { label: '🤪 Смішна', prompt: 'Funny and playful: the characters make a silly cartoon move — a goofy dance, a funny face, a little slapstick wobble or a surprised jump. Make a child laugh.' },
+  calm: { label: '🌙 Спокійна казка', prompt: 'Calm and soothing like a bedtime fairy tale: slow gentle motion, soft breathing, drifting clouds or stars, swaying grass, a peaceful cozy feeling.' },
+  surprise: { label: '🎁 Сюрприз', prompt: 'Add one delightful unexpected magical twist that fits the drawing — something comes alive, sparkles, grows, flies or transforms in a wonderful way — while the drawing stays recognizable.' },
+};
+export const DEFAULT_MOOD = 'smile';
+export const promptFor = (mood) => `${STYLE} ${(MOODS[mood] || MOODS[DEFAULT_MOOD]).prompt}`;
+const DEFAULT_PROMPT = promptFor(DEFAULT_MOOD);
+
+// Kie image-to-video models, one adapter each (field names differ per model; see docs.kie.ai/market/...).
+// "usd" is a rough per-clip estimate for the admin page; the real charge comes back as creditsConsumed.
+export const MODELS = {
+  grok15: { label: 'Grok Imagine 1.5 · 480p · 4 с', usd: 0.05, build: (img, p) => ({ model: 'grok-imagine-video-1-5-preview', input: { prompt: p, image_urls: [img], aspect_ratio: 'auto', resolution: '480p', duration: 4, enable_audio: true, nsfw_checker: true } }) },
+  seedanceMini: { label: 'Seedance 2.0 Mini · 480p · 4 с', usd: 0.06, build: (img, p) => ({ model: 'bytedance/seedance-2-mini', input: { prompt: p, first_frame_url: img, aspect_ratio: 'adaptive', resolution: '480p', duration: 4, generate_audio: true, nsfw_checker: true } }) },
+  pixverse6: { label: 'PixVerse V6 · 540p · 4 с', usd: 0.1, build: (img, p) => ({ model: 'pixverse-v6/image-to-video', input: { prompt: p, image_urls: [img], quality: '540p', duration: 4, generate_audio_switch: true } }) },
+  geminiOmni12: { label: 'Gemini Omni 1.2 Flash · 720p · 4 с', usd: 0.15, build: (img, p) => ({ model: 'google/gemini-omni-flash-1-2', input: { prompt: p, first_frame_url: img, aspect_ratio: 'auto', resolution: '720p', duration: 4 } }) },
+  hailuo02: { label: 'Hailuo 02 · 512p · 6 с', usd: 0.1, build: (img, p) => ({ model: 'hailuo/02-image-to-video-standard', input: { prompt: p.slice(0, 1500), image_url: img, resolution: '512P', duration: '6', nsfw_checker: true } }) },
+  seedance25Flash: { label: 'Seedance 2.5 Flash · 480p · 4 с', usd: 0.23, build: (img, p) => ({ model: 'bytedance/seedance-2-5-flash', input: { prompt: p, first_frame_url: img, aspect_ratio: 'adaptive', resolution: '480p', duration: 4, generate_audio: true, nsfw_checker: true } }) },
+  kling4Flash: { label: 'Kling 4.0 Flash · 720p · 4 с', usd: 0.23, build: (img, p) => ({ model: 'kling-4.0/flash-keyframe-to-video', input: { prompt: `@first_frame ${p}`, first_frame_url: img, resolution: '720p', duration: 4 } }) },
+};
+const defaultModel = (env) => (MODELS[env.MALUNOK_MODEL] ? env.MALUNOK_MODEL : 'grok15');
 const MAX_IMG = 2_000_000;      // data URL chars (~1.5 MB JPEG)
 const UPLOAD_GAP_MIN = 10;      // one drawing per device per N minutes
 const KEEP_DAYS = 30;
 
 const cfg = (env) => ({
-  model: env.KIE_MODEL || 'grok-imagine-video-1-5-preview',
-  resolution: env.MALUNOK_RESOLUTION || '480p',
-  duration: Number(env.MALUNOK_DURATION) || 4,
+  model: defaultModel(env),
   maxUploadsPerDay: Number(env.MALUNOK_MAX_UPLOADS) || 300,
   maxGenerationsPerDay: Number(env.MALUNOK_MAX_GENERATIONS) || 100,
 });
@@ -49,25 +70,22 @@ async function imageUrlForKie(env, origin, row) {
   return b.data.downloadUrl;
 }
 
-async function startGeneration(env, origin, id, prompt) {
+async function startGeneration(env, origin, id, opts = {}) {
   const c = cfg(env);
-  const row = await env.DB.prepare('SELECT id, img FROM malunok WHERE id = ?').bind(id).first();
+  const row = await env.DB.prepare('SELECT id, img, mood FROM malunok WHERE id = ?').bind(id).first();
   if (!row) return { ok: false, error: 'not_found' };
   const today = await env.DB.prepare("SELECT COUNT(*) n FROM malunok WHERE approved_at >= date('now')").first();
   if (today.n >= c.maxGenerationsPerDay) return { ok: false, error: 'daily_limit' };
-  const text = String(prompt || '').trim().slice(0, 2000) || DEFAULT_PROMPT;
+  const modelKey = MODELS[opts.model] ? opts.model : c.model;
+  const mood = MOODS[opts.mood] ? opts.mood : (MOODS[row.mood] ? row.mood : DEFAULT_MOOD);
+  const text = String(opts.prompt || '').trim().slice(0, 2000) || promptFor(mood);
   // status first: the public image URL only opens once the drawing is approved
-  await env.DB.prepare("UPDATE malunok SET status = 'generating', prompt = ?, approved_at = datetime('now'), error = NULL, task_id = NULL, video_url = NULL WHERE id = ?").bind(text, id).run();
+  await env.DB.prepare("UPDATE malunok SET status = 'generating', prompt = ?, model = ?, mood = ?, approved_at = datetime('now'), error = NULL, task_id = NULL, video_url = NULL, credits = NULL WHERE id = ?")
+    .bind(text, modelKey, mood, id).run();
   try {
     if (!env.KIE_API_KEY) throw new Error('KIE_API_KEY не задано');
     const image = await imageUrlForKie(env, origin, row);
-    const data = await kie(env, '/createTask', {
-      method: 'POST',
-      body: JSON.stringify({
-        model: c.model,
-        input: { prompt: text, image_urls: [image], aspect_ratio: 'auto', resolution: c.resolution, duration: c.duration, enable_audio: true, nsfw_checker: true },
-      }),
-    });
+    const data = await kie(env, '/createTask', { method: 'POST', body: JSON.stringify(MODELS[modelKey].build(image, text)) });
     await env.DB.prepare("UPDATE malunok SET task_id = ?, checked_at = datetime('now') WHERE id = ?").bind(data.taskId, id).run();
     return { ok: true, task_id: data.taskId };
   } catch (e) {
@@ -107,6 +125,7 @@ export async function malunokApi(req, env, ctx, path, admin) {
     const f = await req.json().catch(() => ({}));
     if (f.website || Date.now() - Number(f.t || 0) < 2000) return json({ ok: true, position: 1 }); // bot: pretend success
     const nick = cleanNick(f.nick);
+    const mood = MOODS[f.mood] ? f.mood : DEFAULT_MOOD;
     const img = String(f.img || '');
     if (!f.consent) return json({ ok: false, error: 'consent' }, 400);
     if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > MAX_IMG || img.length < 300) return json({ ok: false, error: 'image' }, 400);
@@ -115,7 +134,7 @@ export async function malunokApi(req, env, ctx, path, admin) {
     if (recent && !admin) return json({ ok: false, error: 'too_often', minutes: UPLOAD_GAP_MIN }, 429);
     const today = await env.DB.prepare("SELECT COUNT(*) n FROM malunok WHERE created_at >= date('now')").first();
     if (today.n >= cfg(env).maxUploadsPerDay) return json({ ok: false, error: 'full' }, 503);
-    const row = await env.DB.prepare('INSERT INTO malunok (nick, img, ip_hash) VALUES (?, ?, ?) RETURNING id').bind(nick, img, ip).first();
+    const row = await env.DB.prepare('INSERT INTO malunok (nick, img, ip_hash, mood) VALUES (?, ?, ?, ?) RETURNING id').bind(nick, img, ip, mood).first();
     const pos = await env.DB.prepare("SELECT COUNT(*) n FROM malunok WHERE status IN ('new', 'generating') AND id <= ?").bind(row.id).first();
     ctx.waitUntil(env.DB.prepare(`DELETE FROM malunok WHERE created_at < datetime('now', '-${KEEP_DAYS} days')`).run().catch(() => {}));
     return json({ ok: true, position: pos.n });
@@ -135,21 +154,39 @@ export async function malunokApi(req, env, ctx, path, admin) {
   if (path === '/api/malunok/queue' && req.method === 'GET') {
     await refreshRunning(env).catch(() => {});
     const { results } = await env.DB.prepare(
-      `SELECT id, nick, status, prompt, video_url, error, credits, created_at, approved_at, done_at, shown_at FROM malunok
+      `SELECT id, nick, status, prompt, model, mood, parent_id, video_url, error, credits, created_at, approved_at, done_at, shown_at FROM malunok
        WHERE status IN ('new', 'generating') OR created_at >= datetime('now', '-1 day') ORDER BY id DESC LIMIT 120`
     ).all();
     const stats = await env.DB.prepare(
       `SELECT SUM(created_at >= date('now')) uploads, SUM(approved_at >= date('now')) generations, SUM(CASE WHEN done_at >= date('now') THEN credits ELSE 0 END) credits FROM malunok`
     ).first();
     const c = cfg(env);
-    return json({ items: results, stats, config: { model: c.model, resolution: c.resolution, duration: c.duration, maxGenerationsPerDay: c.maxGenerationsPerDay, keySet: !!env.KIE_API_KEY }, defaultPrompt: DEFAULT_PROMPT });
+    return json({
+      items: results, stats, defaultPrompt: DEFAULT_PROMPT,
+      config: { model: c.model, maxGenerationsPerDay: c.maxGenerationsPerDay, keySet: !!env.KIE_API_KEY },
+      models: Object.fromEntries(Object.entries(MODELS).map(([k, m]) => [k, { label: m.label, usd: m.usd }])),
+      moods: Object.fromEntries(Object.entries(MOODS).map(([k, m]) => [k, m.label])),
+    });
   }
 
-  const m = path.match(/^\/api\/malunok\/(\d+)\/(approve|reject|air|unair|delete)$/);
+  const m = path.match(/^\/api\/malunok\/(\d+)\/(approve|compare|reject|air|unair|delete)$/);
   if (m && req.method === 'POST') {
     const id = Number(m[1]);
     const b = await req.json().catch(() => ({}));
-    if (m[2] === 'approve') { const r = await startGeneration(env, url.origin, id, b.prompt); return json(r, r.ok ? 200 : 502); }
+    if (m[2] === 'approve') { const r = await startGeneration(env, url.origin, id, b); return json(r, r.ok ? 200 : 502); }
+    // test mode: the same drawing through several models side by side; each copy is its own row
+    if (m[2] === 'compare') {
+      const keys = (Array.isArray(b.models) ? b.models : Object.keys(MODELS)).filter((k) => MODELS[k]).slice(0, 8);
+      const src = await env.DB.prepare('SELECT id, nick, img, mood FROM malunok WHERE id = ?').bind(id).first();
+      if (!src || !keys.length) return json({ ok: false, error: 'not_found' }, 404);
+      const results = [];
+      for (const [i, k] of keys.entries()) {
+        let target = id;
+        if (i > 0) target = (await env.DB.prepare('INSERT INTO malunok (nick, img, mood, parent_id) VALUES (?, ?, ?, ?) RETURNING id').bind(src.nick, src.img, src.mood, id).first()).id;
+        results.push({ model: k, id: target, ...(await startGeneration(env, url.origin, target, { model: k, mood: b.mood, prompt: b.prompt })) });
+      }
+      return json({ ok: true, results });
+    }
     if (m[2] === 'reject') await env.DB.prepare("UPDATE malunok SET status = 'rejected' WHERE id = ?").bind(id).run();
     if (m[2] === 'air') await env.DB.prepare("UPDATE malunok SET shown_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ? AND status = 'done'").bind(id).run();
     if (m[2] === 'unair') await env.DB.prepare('UPDATE malunok SET shown_at = NULL WHERE id = ?').bind(id).run();
@@ -184,7 +221,7 @@ function formPage() {
   const body = `<header class="top"><a href="/" class="logo">BYP</a><span class="host">Малюнок оживає в ефірі</span></header>
 <main class="wrap narrow ml">
   <h1>Оживимо малюнок вашої дитини — прямо в ефірі</h1>
-  <p>Сфотографуйте дитячий малюнок і надішліть його тут. Ми оживимо його за допомогою штучного інтелекту й покажемо результат у прямому ефірі TikTok або YouTube. Безкоштовно.</p>
+  <p>Сфотографуйте дитячий малюнок, оберіть настрій — і ми оживимо його за допомогою штучного інтелекту та покажемо в прямому ефірі TikTok або YouTube. Безкоштовно. Кожного разу результат неочікуваний: дитина побачить, як її герої рухаються, і точно посміхнеться.</p>
   <form id="ml" class="contact">
     <label class="ml-drop" id="drop">
       <input type="file" name="file" accept="image/*">
@@ -193,6 +230,9 @@ function formPage() {
     </label>
     <label>Ваш нік у TikTok або YouTube <span class="muted">(необов’язково)</span><input name="nick" maxlength="40" placeholder="@nickname" autocomplete="nickname"></label>
     <p class="muted ml-note">Якщо вкажете нік — покажемо його в ефірі, щоб ви впізнали свій малюнок. Без ніка покажемо анонімно. Не вказуйте ім’я дитини.</p>
+    <fieldset class="ml-moods"><legend>Яким має вийти мультик?</legend>
+      ${Object.entries(MOODS).map(([k, m]) => `<label><input type="radio" name="mood" value="${k}"${k === DEFAULT_MOOD ? ' checked' : ''}><span>${esc(m.label)}</span></label>`).join('')}
+    </fieldset>
     <label class="ml-check"><input type="checkbox" name="consent" required> Я дорослий (18+), малюнок намалювала моя дитина або я, і я погоджуюся на його показ у прямому ефірі (разом із ніком, якщо я його вказав).</label>
     <label class="hp" aria-hidden="true">Сайт<input name="website" tabindex="-1" autocomplete="off"></label>
     <button class="btn big">Надіслати малюнок</button>

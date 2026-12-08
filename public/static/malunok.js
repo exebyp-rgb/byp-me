@@ -59,7 +59,7 @@
       const r = await fetch('/api/malunok', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ nick: d.nick, consent: !!d.consent, website: d.website, t, img: dataUrl }),
+        body: JSON.stringify({ nick: d.nick, mood: d.mood, consent: !!d.consent, website: d.website, t, img: dataUrl }),
       });
       const b = await r.json().catch(() => ({}));
       if (r.ok && b.ok) {
