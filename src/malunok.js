@@ -17,15 +17,12 @@ export const promptFor = (mood) => `${STYLE} ${(MOODS[mood] || MOODS[DEFAULT_MOO
 const DEFAULT_PROMPT = promptFor(DEFAULT_MOOD);
 
 // Kie image-to-video models, one adapter each (field names differ per model; see docs.kie.ai/market/...).
-// "usd" is a rough per-clip estimate for the admin page; the real charge comes back as creditsConsumed.
+// Only clips up to $0.10 (owner's cap). "usd" = real charge seen on 08.12.2026 (credits x $0.005).
+// Tried and dropped as too expensive: PixVerse V6 540p $0.144, Gemini Omni 1.2 Flash 720p $0.18; Seedance 2.5 Flash, Kling 4.0 Flash cost more still.
 export const MODELS = {
-  grok15: { label: 'Grok Imagine 1.5 · 480p · 4 с', usd: 0.05, build: (img, p) => ({ model: 'grok-imagine-video-1-5-preview', input: { prompt: p, image_urls: [img], aspect_ratio: 'auto', resolution: '480p', duration: 4, enable_audio: true, nsfw_checker: true } }) },
-  seedanceMini: { label: 'Seedance 2.0 Mini · 480p · 4 с', usd: 0.06, build: (img, p) => ({ model: 'bytedance/seedance-2-mini', input: { prompt: p, first_frame_url: img, aspect_ratio: 'adaptive', resolution: '480p', duration: 4, generate_audio: true, nsfw_checker: true } }) },
-  pixverse6: { label: 'PixVerse V6 · 540p · 4 с', usd: 0.1, build: (img, p) => ({ model: 'pixverse-v6/image-to-video', input: { prompt: p, image_urls: [img], quality: '540p', duration: 4, generate_audio_switch: true } }) },
-  geminiOmni12: { label: 'Gemini Omni 1.2 Flash · 720p · 4 с', usd: 0.15, build: (img, p) => ({ model: 'google/gemini-omni-flash-1-2', input: { prompt: p, first_frame_url: img, aspect_ratio: 'auto', resolution: '720p', duration: 4 } }) },
-  hailuo02: { label: 'Hailuo 02 · 512p · 6 с', usd: 0.1, build: (img, p) => ({ model: 'hailuo/02-image-to-video-standard', input: { prompt: p.slice(0, 1500), image_url: img, resolution: '512P', duration: '6', nsfw_checker: true } }) },
-  seedance25Flash: { label: 'Seedance 2.5 Flash · 480p · 4 с', usd: 0.23, build: (img, p) => ({ model: 'bytedance/seedance-2-5-flash', input: { prompt: p, first_frame_url: img, aspect_ratio: 'adaptive', resolution: '480p', duration: 4, generate_audio: true, nsfw_checker: true } }) },
-  kling4Flash: { label: 'Kling 4.0 Flash · 720p · 4 с', usd: 0.23, build: (img, p) => ({ model: 'kling-4.0/flash-keyframe-to-video', input: { prompt: `@first_frame ${p}`, first_frame_url: img, resolution: '720p', duration: 4 } }) },
+  grok15: { label: 'Grok Imagine 1.5 · 480p · 4 с', usd: 0.048, build: (img, p) => ({ model: 'grok-imagine-video-1-5-preview', input: { prompt: p, image_urls: [img], aspect_ratio: 'auto', resolution: '480p', duration: 4, enable_audio: true, nsfw_checker: true } }) },
+  seedanceMini: { label: 'Seedance 2.0 Mini · 480p · 4 с', usd: 0.076, build: (img, p) => ({ model: 'bytedance/seedance-2-mini', input: { prompt: p, first_frame_url: img, aspect_ratio: 'adaptive', resolution: '480p', duration: 4, generate_audio: true, nsfw_checker: true } }) },
+  hailuo02: { label: 'Hailuo 02 · 512p · 6 с', usd: 0.06, build: (img, p) => ({ model: 'hailuo/02-image-to-video-standard', input: { prompt: p.slice(0, 1500), image_url: img, resolution: '512P', duration: '6', nsfw_checker: true } }) },
 };
 const defaultModel = (env) => (MODELS[env.MALUNOK_MODEL] ? env.MALUNOK_MODEL : 'grok15');
 const MAX_IMG = 2_000_000;      // data URL chars (~1.5 MB JPEG)
