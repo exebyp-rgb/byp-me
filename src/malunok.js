@@ -28,6 +28,7 @@ export const RETIRED = { hailuo02: 'Hailuo 02 · 512p · 6 с', pixverse6: 'PixV
 // Grok is the main model (best price/quality/sound in the 08.12.2026 test); Seedance 2.0 Mini takes over when Grok fails.
 const defaultModel = (env) => (MODELS[env.MALUNOK_MODEL] ? env.MALUNOK_MODEL : 'grok15');
 const fallbackModel = (env) => (MODELS[env.MALUNOK_FALLBACK] ? env.MALUNOK_FALLBACK : 'seedanceMini');
+let ISOLATE = null; // set on first request (no random values allowed at global scope)
 const MAX_IMG = 2_000_000;      // data URL chars (~1.5 MB JPEG)
 const UPLOAD_GAP_MIN = 10;      // one drawing per device per N minutes
 const KEEP_DAYS = 30;
@@ -192,6 +193,28 @@ async function moderate(env, img) {
   }
 }
 
+// Self-healing: if an upload or a generation landed on a worker copy that did not see a key,
+// the next poll that does see it finishes the job (moderation, then animation). No host action needed.
+async function healMissingKeys(env, origin) {
+  if (env.GEMINI_API_KEY) {
+    const { results } = await env.DB.prepare(
+      "SELECT id, img, mood FROM malunok WHERE status = 'new' AND moderation LIKE 'unsure: автомодерація вимкнена%' AND created_at >= datetime('now', '-1 day') ORDER BY id LIMIT 2"
+    ).all();
+    for (const r of results) {
+      const mod = await moderate(env, r.img);
+      const status = mod.verdict === 'reject' ? 'rejected' : 'new';
+      await env.DB.prepare('UPDATE malunok SET status = ?, moderation = ? WHERE id = ?').bind(status, `${mod.verdict}: ${mod.reason}`, r.id).run();
+      if (mod.verdict === 'ok') await startGeneration(env, origin, r.id, { mood: r.mood });
+    }
+  }
+  if (env.KIE_API_KEY) {
+    const { results } = await env.DB.prepare(
+      "SELECT id, model, mood, prompt FROM malunok WHERE status = 'failed' AND error = 'KIE_API_KEY не задано' AND approved_at >= datetime('now', '-1 hour') ORDER BY id LIMIT 2"
+    ).all();
+    for (const r of results) await startGeneration(env, origin, r.id, { model: r.model, mood: r.mood, prompt: r.prompt, noFallback: true });
+  }
+}
+
 // Auto air: once the current clip has played its turn, the next finished drawing (oldest first) goes on screen by itself.
 // Compare copies (parent_id) are tests and never go on air by themselves. The host can still put any clip on air by hand.
 async function autoAir(env) {
@@ -235,8 +258,16 @@ export async function malunokApi(req, env, ctx, path, admin) {
     return json({ ok: true, position: pos.n, auto: mod.verdict === 'ok' });
   }
 
+  // public diagnostics: which worker version answered and which secrets it sees (names only, never values)
+  if (path === '/api/malunok/diag') {
+    const names = ['ADMIN_TOKEN', 'KIE_API_KEY', 'GEMINI_API_KEY', 'LISTENER_TOKEN', 'POSTBACK_KEY', 'RESEND_API_KEY'];
+    ISOLATE ||= crypto.randomUUID().slice(0, 8);
+    return json({ version: env.CF_VERSION_METADATA?.id || null, isolate: ISOLATE, colo: req.cf?.colo || null, has: Object.fromEntries(names.map((n) => [n, !!env[n]])) });
+  }
+
   // public: what the on-air screen shows
   if (path === '/api/malunok/screen' && req.method === 'GET') {
+    await healMissingKeys(env, url.origin).catch(() => {});
     await refreshRunning(env, url.origin).catch(() => {});
     await autoAir(env).catch(() => {});
     const onair = await env.DB.prepare("SELECT id, nick, video_url, shown_at FROM malunok WHERE status = 'done' AND shown_at IS NOT NULL ORDER BY shown_at DESC, id DESC LIMIT 1").first();
@@ -248,6 +279,7 @@ export async function malunokApi(req, env, ctx, path, admin) {
   if (!admin) return json({ error: 'unauthorized' }, 401);
 
   if (path === '/api/malunok/queue' && req.method === 'GET') {
+    await healMissingKeys(env, url.origin).catch(() => {});
     await refreshRunning(env, url.origin).catch(() => {});
     const { results } = await env.DB.prepare(
       `SELECT id, nick, status, prompt, model, mood, parent_id, moderation, video_url, error, credits, created_at, approved_at, done_at, shown_at FROM malunok

@@ -9,5 +9,6 @@
   "durable_objects": { "bindings": [{ "name": "LIVE", "class_name": "LiveRoom" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LiveRoom"] }],
   "routes": [{ "pattern": "byp.me", "custom_domain": true }],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  "version_metadata": { "binding": "CF_VERSION_METADATA" }
 }
