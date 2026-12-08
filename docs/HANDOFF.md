@@ -75,7 +75,7 @@ npx wrangler deploy                      # обязательно: без нег
 
 ## Заявки Admitad (проверено 08.12.2026)
 
-- **Подключена:** ALLPOWERS UA (5%, оплата через 38 дней). Партнёрский магазин — **allpowersukraine.com** (Shopify, `products.json`), а не allpowers.com.ua: deeplink на чужой домен ведёт на главную. 08.12 в каталог добавлены офферы «ALLPOWERS UA (офіційний)» с deeplink `https://zmgig.com/g/muqldz8qwc139fb5ceaec628098d9a/?ulp=<url>`; на витрине партнёрский оффер в наличии показывается первым.
+- **Подключена:** ALLPOWERS UA (5%, оплата через 38 дней). Партнёрский магазин — **allpowersukraine.com** (Shopify, `products.json`), а не allpowers.com.ua: deeplink на чужой домен ведёт на главную. 08.12 в каталог добавлены офферы «ALLPOWERS UA (офіційний)» с deeplink `https://zmgig.com/g/muqldz8qwc139fb5ceaec628098d9a/?ulp=<url>`; на витрине партнёрский оффер в наличии показывается первым. По решению владельца офферы и источники allpowers.com.ua удалены 08.12.
 - **На модерации, осталось около 4 дней:** Kvshop (2.33%), Samsung (1.75%), Mirson (10%), Storgom (3.62–4.10%), Rooler (5%), АТЛ (6%).
 - **Отказ после модерации:** Foxtrot и Daddy Store — без указания причины; EXIST — «нецільова аудиторія».
 - **Отказ по типу трафика:** Telemart, Citrus.

@@ -46,7 +46,7 @@ ${p.description ? `<details><summary>Опис зі сторінки магази
   function render() {
     app.innerHTML = `<h1>Каталог · ${products.length} товарів</h1>
 <div class="panel"><label>Додати за посиланням магазину або партнерським посиланням</label>
-<div class="row"><input id="url" placeholder="https://allpowers.com.ua/product/..."><button class="btn" data-act="import">Імпорт</button><button class="btn ghost" data-act="new">Вручну</button></div><p id="imsg" class="muted"></p></div>
+<div class="row"><input id="url" placeholder="https://allpowersukraine.com/products/..."><button class="btn" data-act="import">Імпорт</button><button class="btn ghost" data-act="new">Вручну</button></div><p id="imsg" class="muted"></p></div>
 ${editing ? form(editing) : ''}
 <div class="panel">${products.map((p) => `<div class="show-item" data-id="${esc(p.id)}">${p.image ? `<img src="${esc(p.image)}" alt="">` : ''}
 <span class="nm">${esc(p.name)} ${p.verified ? '' : '<span class="tag">перевірити</span>'}<br><small class="muted">${(p.offers || []).map((o) => `${esc(o.shop)}: ${o.price ? `${o.price} ₴` : '—'}${o.affiliate_url ? ' · партн.' : ' · <b>без партн. посилання</b>'}`).join('; ')} · оновлено ${esc(p.updated_at)}</small></span>
