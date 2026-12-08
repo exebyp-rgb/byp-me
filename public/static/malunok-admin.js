@@ -5,6 +5,7 @@
   const ago = (ts) => { if (!ts) return ''; const s = Math.round((Date.now() - new Date(ts.replace(' ', 'T') + 'Z')) / 1000); return s < 60 ? `${s} с` : s < 3600 ? `${Math.floor(s / 60)} хв` : `${Math.floor(s / 3600)} год`; };
   let data = { items: [] };
   let knownNew = null;
+  let lastSig = '';
   const prompts = {}; // edited prompts survive re-render
   const picks = {};   // chosen model / mood per drawing, same reason
   const usd = (n) => `$${(Math.round(n * 100) / 100).toFixed(2)}`;
@@ -38,7 +39,7 @@
     if (i.status === 'generating') return `<div class="ml-card" data-id="${i.id}">${img}<div>${head}<p>⏳ Оживлюємо… ${ago(i.approved_at)}</p></div></div>`;
     if (i.status === 'done') {
       const onair = i.shown_at && i.id === data.onairId;
-      return `<div class="ml-card ${onair ? 'onair' : ''}" data-id="${i.id}"><video src="${esc(i.video_url)}" muted loop playsinline preload="metadata" onmouseenter="this.play()" onmouseleave="this.pause()"></video><div>${head}
+      return `<div class="ml-card ${onair ? 'onair' : ''}" data-id="${i.id}"><button class="ml-play" data-video="${esc(i.video_url)}" title="Дивитися зі звуком"><video src="${esc(i.video_url)}" muted loop playsinline preload="metadata" onmouseenter="this.play()" onmouseleave="this.pause()"></video><span>▶</span></button><div>${head}
         <p class="muted">${onair ? '🔴 Зараз в ефірі' : i.shown_at ? `Показано ${ago(i.shown_at)} тому` : '✨ Готово, ще не показано'}${i.credits ? ` · ${i.credits} кр. ≈ ${usd(i.credits * 0.005)}` : ''}</p>
         <div class="row"><button class="btn small" data-act="air">${i.shown_at ? '↻ Ще раз в ефір' : '▶ В ефір'}</button>${onair ? '<button class="btn small gray" data-act="unair">Прибрати з екрана</button>' : ''}</div></div></div>`;
     }
@@ -68,7 +69,19 @@
 
   app.addEventListener('change', (e) => { const el = e.target.closest('[data-id]'); if (e.target.dataset.pick && el) { const id = Number(el.dataset.id); picks[id] = { ...pick({ id }), [e.target.dataset.pick]: e.target.value }; } });
   app.addEventListener('input', (e) => { const el = e.target.closest('[data-id]'); if (e.target.classList.contains('ml-prompt') && el) prompts[el.dataset.id] = e.target.value; });
+  // full-size player with sound
+  const box = document.createElement('div');
+  box.className = 'ml-box'; box.hidden = true;
+  box.innerHTML = '<video controls playsinline loop></video><button class="btn ghost" aria-label="Закрити">✕ Закрити</button>';
+  document.body.appendChild(box);
+  const boxVideo = box.querySelector('video');
+  const closeBox = () => { boxVideo.pause(); boxVideo.removeAttribute('src'); box.hidden = true; };
+  box.addEventListener('click', (e) => { if (e.target === box || e.target.tagName === 'BUTTON') closeBox(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !box.hidden) closeBox(); });
+
   app.addEventListener('click', (e) => {
+    const pv = e.target.closest('.ml-play');
+    if (pv) { boxVideo.src = pv.dataset.video; box.hidden = false; boxVideo.muted = false; boxVideo.play().catch(() => {}); return; }
     const b = e.target.closest('button[data-act]');
     if (!b) return;
     const id = Number(b.closest('[data-id]').dataset.id);
@@ -85,7 +98,7 @@
 
   async function load() {
     // don't rebuild the page while the host is typing a prompt
-    if (document.activeElement?.classList?.contains('ml-prompt') || document.activeElement?.tagName === 'SELECT') return;
+    if (document.activeElement?.classList?.contains('ml-prompt') || document.activeElement?.tagName === 'SELECT' || !box.hidden) return;
     const r = await fetch('/api/malunok/queue');
     if (r.status === 401) { location.href = '/login?next=/malunok/admin'; return; }
     data = await r.json();
@@ -94,6 +107,9 @@
     const newIds = data.items.filter((i) => i.status === 'new').map((i) => i.id);
     if (knownNew && newIds.some((id) => !knownNew.has(id))) beep();
     knownNew = new Set(newIds);
+    const sig = JSON.stringify([data.items, data.stats, data.config?.keySet]);
+    if (sig === lastSig) return; // nothing new: keep the page as is, no flicker
+    lastSig = sig;
     render();
   }
   load();

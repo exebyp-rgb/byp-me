@@ -160,7 +160,7 @@ export async function malunokApi(req, env, ctx, path, admin) {
     const c = cfg(env);
     return json({
       items: results, stats, defaultPrompt: DEFAULT_PROMPT,
-      config: { model: c.model, maxGenerationsPerDay: c.maxGenerationsPerDay, keySet: !!String(env.KIE_API_KEY || '').trim(), keyInfo: { type: typeof env.KIE_API_KEY, length: String(env.KIE_API_KEY || '').length } },
+      config: { model: c.model, maxGenerationsPerDay: c.maxGenerationsPerDay, keySet: !!String(env.KIE_API_KEY || '').trim(), keyInfo: { type: typeof env.KIE_API_KEY, length: String(env.KIE_API_KEY || '').length, build: env.BUILD || null } },
       models: Object.fromEntries(Object.entries(MODELS).map(([k, m]) => [k, { label: m.label, usd: m.usd }])),
       moods: Object.fromEntries(Object.entries(MOODS).map(([k, m]) => [k, m.label])),
     });
